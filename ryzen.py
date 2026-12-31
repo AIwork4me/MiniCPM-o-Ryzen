@@ -28,7 +28,11 @@ def git(where, *args):
     return run(["git", *args], where, capture_output=True, text=True).stdout.strip()
 
 
-def checkout(dest, repo, ref):
+def engine_patches(prefix):
+    return sorted((ROOT / "patches").glob(prefix + "-*.patch")) if (ROOT / "patches").is_dir() else []
+
+
+def checkout(dest, repo, ref, prefix):
     url = f"https://github.com/OpenBMB/{repo}.git"
     if not (dest / ".git").is_dir():
         if dest.exists() and any(dest.iterdir()):
@@ -54,8 +58,18 @@ def checkout(dest, repo, ref):
             raise RuntimeError("Desktop tag mismatch")
     marker.write_text(actual+"\n", encoding="ascii")
     print(repo, actual)
-    if git(dest,"status","--porcelain","--untracked-files=no"):
-        raise RuntimeError(f"Review tracked patches in {dest} before using a stock build.")
+    patches = engine_patches(prefix)
+    dirty = bool(git(dest,"status","--porcelain","--untracked-files=no"))
+    if not dirty and patches:
+        for patch in patches:
+            run(["git","apply",str(patch)], dest)
+        print("applied patches:", ", ".join(p.name for p in patches))
+    elif dirty:
+        # The only tolerated deviation from the pinned upstream commit is this
+        # repository's reviewed patch set, i.e. the tree must revert cleanly.
+        if not patches or any(sp.run(["git","apply","--check","-R",str(p)],
+                                     cwd=dest, capture_output=True).returncode for p in patches):
+            raise RuntimeError(f"Review tracked patches in {dest} before using a stock build.")
 
 
 def hip_source():
@@ -143,7 +157,7 @@ def flags(backend):
 
 
 def build(backend, jobs):
-    checkout(ENGINE,"llama.cpp-omni",LOCK["engine"])
+    checkout(ENGINE,"llama.cpp-omni",LOCK["engine"],"engine")
     out = HOME / ("build-"+backend)
     env = os.environ.copy()
     if backend=="hip" and env.get("HIP_PATH"):
@@ -154,7 +168,7 @@ def build(backend, jobs):
 
 
 def desktop():
-    checkout(DESK,"CPM-o-Desktop",LOCK["desktop"])
+    checkout(DESK,"CPM-o-Desktop",LOCK["desktop"],"desktop")
     pnpm=shutil.which("pnpm.cmd") or shutil.which("pnpm")
     if not pnpm:
         raise RuntimeError("Install pnpm 11.7.0 and Node 22.23.3 per upstream")
