@@ -1,0 +1,19 @@
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -248,4 +248,7 @@
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                if (!backend) {
++                    backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
++                }
+             }
+         }
+@@ -327,4 +330,7 @@
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                if (!backend) {
++                    backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
++                }
+             }
+         }
