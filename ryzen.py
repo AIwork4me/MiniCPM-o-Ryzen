@@ -53,9 +53,22 @@ def checkout(dest, repo, ref, prefix):
         raise RuntimeError(f"HEAD changed in {dest}. Review changes and pin explicitly.")
     if not marker.exists() and len(ref)!=40:
         # Handle a previously interrupted clone, including detached HEAD.
-        line = git(dest,"ls-remote","--tags","origin","refs/tags/"+ref,"refs/tags/"+ref+"^{}")
-        if not line or line.splitlines()[-1].split()[0]!=actual:
-            raise RuntimeError("Desktop tag mismatch")
+        # A tag mismatch or unreachable ls-remote is only tolerated when the
+        # working tree hash equals the pinned upstream tree: every file is
+        # then byte-identical even if the reconstructed commit object differs
+        # in unverifiable metadata.
+        expect_tree = LOCK.get("desktop_tree") if repo == "CPM-o-Desktop" else None
+        head_tree = git(dest,"rev-parse","HEAD^{tree}")
+        tag_ok = False
+        try:
+            line = git(dest,"ls-remote","--tags","origin","refs/tags/"+ref,"refs/tags/"+ref+"^{}")
+            tag_ok = bool(line) and line.splitlines()[-1].split()[0]==actual
+        except sp.CalledProcessError:
+            print(f"{repo}: ls-remote unreachable, falling back to tree pin")
+        if not tag_ok:
+            if not (expect_tree and head_tree == expect_tree):
+                raise RuntimeError("Desktop tag mismatch")
+            print(f"{repo}: commit metadata differs, tree verified {head_tree}")
     marker.write_text(actual+"\n", encoding="ascii")
     print(repo, actual)
     patches = engine_patches(prefix)
