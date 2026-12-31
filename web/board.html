@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实拍台 · Ryzen Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101917;color:#f6f5e8;font-family:system-ui,"Microsoft YaHei",sans-serif}main{width:min(100%,510px);margin:auto;padding:6vh 6% 3vh;max-width:510px} @media(min-width:560px){main{padding:7vh 32px 4vh}}
+header,li,footer{display:flex;align-items:center;justify-content:space-between}header,footer{font:600 12px monospace;letter-spacing:1.6px;color:#90b3a5}header{border-bottom:1px solid #355147;padding-bottom:18px}#mode{letter-spacing:0;border:1px solid currentColor;padding:6px 10px;border-radius:20px;color:#ffd095}
+h2{font-size:19px;font-weight:500;margin:5vh 0 8px;color:#acc4ba}h1{font-size:clamp(34px,10vw,54px);line-height:1.18;margin:0 0 4vh;letter-spacing:-.04em}ul{padding:0;min-height:180px}li{margin:10px 0;padding:18px;background:#1a2c27;border-radius:16px;font-size:23px;font-weight:600}li b{color:#aac9be;font-size:19px}li.seen b{color:#9df2b5}li.waive{color:#a1aba4}li.wrong b{color:#ffb58f}
+#note{background:#d3fb9a;color:#14231d;padding:20px 17px;border-radius:14px;font-size:21px;font-weight:650;min-height:72px;margin:3vh 0}button{width:100%;margin-top:22px;border:1px solid #5b8074;border-radius:30px;font-size:17px;font-weight:bold;color:#d4ede5;background:none;padding:14px;cursor:pointer}small{color:#a0b7ae;display:block;margin:16px 0}
+</style>
+<main><header>RYZEN / STUDIO <span id="mode">等待连接</span></header>
+<h2 id="work"></h2><h1 id="title">等待现场信号</h1><ul id="rows"></ul>
+<div id="note" role="status">正在连接本机演示台</div>
+<footer><span id="id"></span><span id="count"></span></footer>
+<button hidden id="next">下一步</button><small id="hint"></small>
+</main>
+<script>
+const el=k=>document.getElementById(k);
+let last='';
+async function refresh(){
+  try{
+    const s=await (await fetch('/state',{cache:'no-store'})).json();
+    if (JSON.stringify(s)===last) return;
+    last=JSON.stringify(s);
+    for(const k of ['id','work','title','note'])el(k).textContent=s[k];
+    el('mode').textContent=s.rehearsal?'排练 · 无模型':'工具接收端';
+    el('count').textContent='EVENT '+String(s.seq).padStart(2,'0');
+    el('rows').replaceChildren(...s.rows.map(([a,b,c])=>{
+      const li=document.createElement('li'), v=document.createElement('b');
+      li.className=c;li.textContent=a;v.textContent=(c==='seen'?'✓  ':'')+b;li.append(v);return li;
+    }));
+    el('next').hidden=!s.rehearsal;el('next').textContent=s.step===s.total?'从头排练':'下一步  →';
+    el('hint').textContent=s.rehearsal?'脚本样例，仅供走位和构图，不能作实测。':'事件来自本地工具，模型调用须结合 Desktop 记录核对。';
+  }catch{last='';el('mode').textContent='连接已断开';el('next').hidden=true;}
+}
+el('next').onclick=async()=>{await fetch('/next',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});await refresh()};
+refresh();setInterval(refresh,450);
+</script>
+</html>

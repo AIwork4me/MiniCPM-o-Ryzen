@@ -1,0 +1,10 @@
+{
+  "name":"check_speed",
+  "description":"彩排核对。同一任务屏幕显示优化前后秒数，用户口述速度倍数。三个数缺一则先问。",
+  "kind":"node","entry":"entry.mjs","risk":"low",
+  "paramsSchema":{"type":"object","additionalProperties":false,"required":["before","after","claim"],"properties":{
+    "before":{"type":"number","description":"优化前秒数"},
+    "after":{"type":"number","description":"优化后秒数"},
+    "claim":{"type":"number","description":"口播的速度倍数"}
+  }}
+}

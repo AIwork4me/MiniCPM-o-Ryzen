@@ -1,0 +1,9 @@
+{
+  "name":"packing_update",
+  "description":"返校清单。看清实物报 seen，明确免带报 waive，恢复要求报 restore，明确拿走报 remove。工牌 badge 不能当校卡 card，证件看不清报 unclear。",
+  "kind":"node","entry":"entry.mjs","risk":"low",
+  "paramsSchema":{"type":"object","additionalProperties":false,"required":["action","item"],"properties":{
+    "action":{"type":"string","enum":["seen","waive","restore","remove"]},
+    "item":{"type":"string","enum":["umbrella","milk","card","badge","unclear"]}
+  }}
+}

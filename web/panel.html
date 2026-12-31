@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>创意制作台 · MiniCPM-o Ryzen</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ec;color:#162f28;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}main,nav{max-width:1180px;margin:auto;padding:20px 4vw}header{background:#122c25;color:white}nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}nav b{font:600 14px monospace;letter-spacing:1px}a{color:#147153}nav a{color:#d1f597;text-decoration:none;margin-left:12px}h1{font-size:clamp(28px,4vw,48px);letter-spacing:-.05em;line-height:1.15;margin:15px 0}h2{font-size:21px;margin:0 0 12px}h3{margin:10px 0;font-size:16px}
+button,input,textarea,select{font:inherit;border:1px solid #cccfc6;background:white;padding:10px 13px;border-radius:10px;color:inherit;max-width:100%}button{background:#163e32;color:white;cursor:pointer;font-weight:600;border:0}button.alt{background:#d7f297;color:#152f27}button:hover{filter:brightness(.91)}input,textarea,select{display:block;width:100%;margin:4px 0 10px}textarea{min-height:84px;resize:vertical}input[type=checkbox],input[type=radio]{display:inline;width:auto;accent-color:#136043}
+article,details{padding:21px;background:#fff;border:1px solid #e1e4da;border-radius:18px;margin:12px 0}details summary{cursor:pointer;font-weight:650}.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.metrics div{background:#e2ebde;border-radius:13px;padding:14px}.metrics b{display:block;font-size:25px}small,.dim{color:#526a5f}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f5f7f1;padding:13px;border-radius:10px}#msg{position:sticky;bottom:8px;z-index:2;background:#143d33;color:white;padding:10px 16px;border-radius:12px}#msg:empty{display:none}#notes{color:#a44320}#posts section{border-top:1px solid #ddd;padding-top:12px;margin:10px 0}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.stats input{padding:7px}.badge{background:#d7f297;padding:5px 12px;border-radius:40px}#picker{width:auto}.row{display:flex;flex-wrap:wrap;gap:8px}.row>*{flex:1;min-width:120px}.row button{margin:4px 0 10px}
+@media(max-width:800px){.cols{grid-template-columns:1fr;gap:0}.metrics{grid-template-columns:1fr 1fr}article{padding:15px}nav a{margin:0 8px 0 0}}
+</style>
+<header><nav><b>RYZEN / STUDIO　创意制作台</b><div><a href="/props" target="_blank" rel="noreferrer">打印道具</a><a id="rules" target="_blank" rel="noreferrer">赛规 ↗</a><a id="form" target="_blank" rel="noreferrer">去官方投稿 ↗</a></div></nav></header>
+<main>
+<div class="line"><select id="picker" aria-label="选择作品"></select><span class="badge" id="stage"></span></div>
+<details><summary>新增选题</summary><p>仅写入编号和片名。其余创作内容交给 Windows Codex 补齐，公开前请审阅。</p><div class="row"><input id="newid" placeholder="003-new-idea"><input id="newtitle" placeholder="一句话片名"><button id="create">建立作品目录</button></div></details>
+<h1 id="title"></h1><p id="goal"></p><div class="metrics" id="metrics"></div>
+<p class="dim" id="best"></p><p id="notes"></p>
+<div class="cols"><div>
+<article><h2>01　制作与实拍</h2><p id="hook"></p><p class="dim" id="props"></p><button class="alt" id="task">复制 Windows Codex 任务</button>
+<details open><summary>分镜与口播</summary><div id="shots"></div></details>
+<details><summary>模型提示词与验收</summary><pre id="prompt"></pre></details>
+<button id="kit">从已保存记录生成拍摄包</button><pre id="draft" hidden></pre></article>
+<article><h2>02　实测与审阅</h2><label>实拍结果<select id="outcome"><option value="unverified">尚未验证</option><option value="success">真实演示成功</option><option value="failure">真实演示失败，已拍到失败点</option></select></label>
+<label>实际运行方式与云端参与<input id="runtime" placeholder="按实测说明端侧与外部工具分工"></label>
+<label>实际发生了什么<textarea id="observed" placeholder="写出观众能看到的结果或卡住的一步"></textarea></label>
+<label>审阅 PR 或本机证据引用<input id="review_url"></label><label><input id="consent_checked" type="checkbox"> 素材授权与隐私已核对</label></article></div>
+<div>
+<article><h2>03　原帖与投流</h2><small>时间均按北京时间填写。指定一条原帖投流，传播量各帖分开记录。此处只记账，请在公开发布当天另行提交官方问卷。</small>
+<div id="posts"></div><button id="add">＋ 登记平台原帖</button>
+<p><label>实际提交问卷时间<input type="datetime-local" id="submitted_at" step="1"></label></p>
+<label>官方初审结果<select id="approval"><option value="pending">未确认</option><option value="approved">已过审</option><option value="rejected">未通过</option></select></label>
+<label><input type="checkbox" id="invited_first_confirmed"> 已确认获得受邀首件资格</label>
+<label>已确认累计投流金额（元）<input type="number" min="0" max="10000" id="actual_promotion_yuan"></label>
+<p class="dim">金额为推广资源，非现金。锁榜后新增传播只影响投流。单帖最高传播量按锁榜前已登记的最新快照比较。</p></article>
+<article><h2>04　下一条拍什么</h2><label>观众在哪一秒停住或追问<textarea id="lesson"></textarea></label><label>下一期只改一个变量<textarea id="next_test"></textarea></label></article>
+<button id="save">保存本机记录并更新投流估算</button></div></div>
+<p class="dim">本机记录不会自动上传或代发。更换作品前请保存。截止时间为北京时间 2027 年 1 月 25 日 23:59。</p><div id="msg" role="status"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const mk=(tag,text='')=>{let e=document.createElement(tag);e.textContent=text;return e};
+const option=(text,val)=>{const o=mk('option',text);o.value=val;return o};
+const run=fn=>async()=>{try{$('msg').textContent='';await fn()}catch(e){$('msg').textContent=e.message}};
+const toInput=iso=>iso?new Date(new Date(iso).getTime()+28800000).toISOString().slice(0,19):'';
+const at=el=>el.value?el.value+'+08:00':'';
+let all,work,readers=[],dirty=false;
+async function api(data){
+ const r=await fetch(data?'/edit':'/data',data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});
+ const json=await r.json();if(!r.ok)throw Error(json.error||'请求未完成');return json;
+}
+function field(node,label,type,value){
+ const l=mk('label',label),i=mk('input');i.type=type;if(type==='number')i.min=0;if(type==='datetime-local')i.step=1;i.value=value??'';l.append(i);node.append(l);return i;
+}
+function post(p){
+ const box=mk('section');$('posts').append(box);const choice=mk('label',' 指定此帖接受投流'),radio=mk('input');
+ radio.type='radio';radio.name='target';radio.checked=p.url?p.url===work.record.promoted_url:readers.length===0;choice.prepend(radio);box.append(choice);
+ const platform=mk('select');for(const opt of all.platforms)platform.append(option(opt,opt));if(p.platform)platform.value=p.platform;box.append(platform);
+ const link=field(box,'原帖链接','url',p.url),pub=field(box,'发布时间','datetime-local',toInput(p.published_at));
+ const history=mk('div');box.append(history);
+ const samples=[];
+ function sample(row){
+   const wrap=mk('div');history.append(wrap);const t=field(wrap,'快照时间','datetime-local',toInput(row.at||new Date().toISOString()));
+   const fields=mk('div');fields.className='stats';wrap.append(fields);
+   const nums=['传播量','点赞','评论','转发'].map((l,i)=>field(fields,l,'number',row[['views','likes','comments','shares'][i]]??0));
+   samples.push(()=>({at:at(t),views:+nums[0].value,likes:+nums[1].value,comments:+nums[2].value,shares:+nums[3].value}));
+ }
+ for(const s of p.snapshots||[])sample(s);
+ const add=mk('button','＋ 追加快照');add.className='alt';add.onclick=()=>{dirty=true;sample({})};box.append(add);
+ readers.push(()=>({selected:radio.checked,platform:platform.value,url:link.value.trim(),published_at:at(pub),snapshots:samples.map(f=>f())}));
+}
+const texts=['outcome','runtime','observed','review_url','approval','lesson','next_test'];
+const bools=['consent_checked','invited_first_confirmed'];
+async function load(id){
+ all=await api();work=all.works.find(w=>w.id===id)||all.works[0];dirty=false;
+ $('picker').replaceChildren(...all.works.map(w=>option(w.id+' · '+w.brief.title,w.id)));$('picker').value=work.id;
+ const {summary:a,brief:b,record:r}=work;$('rules').href=all.rules;$('form').href=all.form;
+ for(const k of ['title','goal','hook','props'])$(k).textContent=b[k];
+ $('stage').textContent=a.stage;$('notes').textContent=a.notes.join(' · ');$('best').textContent='锁榜前最佳单帖　'+a.best+'　 · 　估算与实投差额　'+(a.delta??'—');
+ $('metrics').replaceChildren(...[['投流帖传播量',a.promoted_views],['距下一档',a.next_gap],['规则估算 / 元',a.estimate],['实际投流 / 元',a.actual]].map(([label,v])=>{let e=mk('div',label);e.append(mk('b',v??'—'));return e}));
+ $('shots').replaceChildren(...b.shots.map(s=>mk('p',s.join('　'))));
+ $('prompt').textContent=[b.prompt,...b.checks].join('\n\n');$('draft').hidden=true;
+ for(const k of texts)$(k).value=r[k];for(const k of bools)$(k).checked=r[k];
+ $('submitted_at').value=toInput(r.submitted_at);$('actual_promotion_yuan').value=r.actual_promotion_yuan;
+ readers=[];$('posts').replaceChildren();r.posts.forEach(post);
+}
+document.addEventListener('input',e=>{if(!['picker','newid','newtitle'].includes(e.target.id))dirty=true});
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}};
+$('picker').onchange=run(async()=>{if(dirty){$('picker').value=work.id;throw Error('请先保存当前记录，或刷新放弃未保存输入。')}await load($('picker').value)});
+$('add').onclick=()=>{dirty=true;post({})};
+$('create').onclick=run(async()=>{if(dirty)throw Error('请先保存当前记录');const id=$('newid').value.trim();await api({action:'new',id,title:$('newtitle').value});await load(id);$('msg').textContent='已创建。复制任务给 Windows Codex，补齐脚本和交互。'});
+$('save').onclick=run(async()=>{
+ const r=structuredClone(work.record);for(const k of texts)r[k]=$(k).value.trim();for(const k of bools)r[k]=$(k).checked;
+ r.actual_promotion_yuan=+$('actual_promotion_yuan').value;r.submitted_at=at($('submitted_at'));r.posts=[];r.promoted_url='';
+ for(const f of readers){const {selected,...p}=f();if(!p.url&&!p.published_at&&!p.snapshots.length)continue;if(!p.published_at)throw Error('缺发布时间');r.posts.push(p);if(selected)r.promoted_url=p.url}
+ await api({action:'save',id:work.id,original:work.record,record:r});await load(work.id);$('msg').textContent='已保存到本机，未向官方投稿。';
+});
+$('task').onclick=run(async()=>{
+ const msg='请在 AIwork4me/MiniCPM-o-Ryzen 按 AGENTS.md 执行 '+work.id+'《'+work.brief.title+'》。先读作品 brief.json，若为空请按选题补齐并实现工具。未完成 01 则先执行 missions/01-windows.md，再执行 missions/02-shoot.md，实测、脱敏后提交 Draft PR，返回链接。禁止替我发帖、投稿或合并。';
+ $('draft').hidden=false;$('draft').textContent=msg;await navigator.clipboard.writeText(msg);$('msg').textContent='任务已复制。';
+});
+$('kit').onclick=run(async()=>{if(dirty)throw Error('请先保存记录');$('draft').textContent=(await api({action:'kit',id:work.id})).text;$('draft').hidden=false});
+run(()=>load())();
+</script></html>
