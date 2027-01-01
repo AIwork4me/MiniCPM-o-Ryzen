@@ -77,6 +77,10 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 
 ## 检查点（跨会话续做）
 
+- 提交：`4efd9cd`（Phase 0 完成、G01 采纳、NPU/OpenVINO 可用性 PASS）。工作树 `../m02-perf`；私有 `.local`（junction models/toolchain；engine 克隆 de250a94，origin 已设为 OpenBMB URL；`perf/src-m02-*` 为构建用 worktree；`m02/runs` 证据；`m02/venv-npu`、`m02/venv-ov`）。
+- 运行中/待收：`m02-g04a` 与 `m02-g01-g04a` 构建（`.local/m02/build-m02-*.log`，`BUILD_EXIT=0` 即完成）；完成后各跑 `run_bench.py --bin .local/perf/hip-<case> --src .local/perf/src-<case> --sessions warm:agent,agent,agent,agent --label <case>-002-agent --metrics`，再 `compare_results.py <B0-002-agent> <run> --label <case>`。
+- 用户 Desktop 实例（PID 18536/59620/66332）全程未动。
+
 - 分支/提交：`perf/m02-ryzen-heterogeneous` @ 最新 PR #12 提交；工作树 `../m02-perf`；私有 `.local`（junction: models/toolchain；engine 克隆 de250a94；fixtures；m02/runs、m02/packets）。
 - 运行中进程：无 M02 进程（B0 批次已结束）；用户 Desktop 实例（PID 18536/59620/66332）保持不动。
 - 复现：`perf/m02/README.md`；B0 数字重算：`python perf/m02/analyze_latency.py .local/m02/runs/<run> --compare chat:agent`。
