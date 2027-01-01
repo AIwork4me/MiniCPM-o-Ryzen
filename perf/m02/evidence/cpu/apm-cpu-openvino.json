@@ -1,0 +1,306 @@
+{
+ "stage": "APM (Whisper-large-v3 encoder 24L d1024 + projector + pool5) per 1 s unit: 104 mel frames -> 50 tokens -> 10 audio tokens; CPU results (C02 ORT, C03 OpenVINO FP32, C04 OpenVINO BF16)",
+ "reference": "HIP APM in the engine: 204-250 ms per unit (B0/G01 [prof] medians), running concurrently with the VPM (encoder wall = max(VPM, APM)); Mac M5 Pro: 15 ms",
+ "load_note": "host was loaded (ASUS OLED screensaver ~3 cores + a Quark quantisation): medians of 5 runs, preliminary until rerun on an idle host",
+ "cached_500_note": "the exported graph bakes the positional offset of chunk 0, so cached=500 rows differ from the streaming reference (cosine 0.87); only cached=0 rows are correctness evidence",
+ "rows": [
+  {
+   "mode": "ort_cpu",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 8.3,
+   "ms": [
+    228.8,
+    201.6,
+    209.9,
+    291.7,
+    230.1
+   ],
+   "median_ms": 228.8,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 3.9,
+   "ms": [
+    177.8,
+    176.5,
+    214.3,
+    256.4,
+    177.1
+   ],
+   "median_ms": 177.8,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 3.3,
+   "ms": [
+    167.8,
+    214.8,
+    410.5,
+    189.0,
+    152.1
+   ],
+   "median_ms": 189.0,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 3.4,
+   "ms": [
+    138.0,
+    270.1,
+    156.3,
+    169.0,
+    173.8
+   ],
+   "median_ms": 169.0,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 4,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 3.4,
+   "ms": [
+    306.1,
+    188.1,
+    179.8,
+    197.2,
+    319.7
+   ],
+   "median_ms": 197.2,
+   "agree": {
+    "cosine_min": 0.870809,
+    "cosine_mean": 0.921021,
+    "relative_l2": 0.433977
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 3.0,
+   "ms": [
+    223.4,
+    127.0,
+    127.1,
+    136.4,
+    150.5
+   ],
+   "median_ms": 136.4,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 8,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 3.0,
+   "ms": [
+    176.4,
+    284.8,
+    149.7,
+    165.9,
+    207.8
+   ],
+   "median_ms": 176.4,
+   "agree": {
+    "cosine_min": 0.870809,
+    "cosine_mean": 0.921021,
+    "relative_l2": 0.433977
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.9,
+   "ms": [
+    322.1,
+    152.9,
+    124.7,
+    135.0,
+    151.0
+   ],
+   "median_ms": 151.0,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 16,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.9,
+   "ms": [
+    231.3,
+    359.8,
+    161.1,
+    145.9,
+    171.5
+   ],
+   "median_ms": 171.5,
+   "agree": {
+    "cosine_min": 0.870809,
+    "cosine_mean": 0.921021,
+    "relative_l2": 0.433977
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    77.0,
+    70.3,
+    76.1,
+    73.6,
+    116.2
+   ],
+   "median_ms": 76.1,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 4,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    117.6,
+    120.2,
+    174.7,
+    179.9,
+    112.4
+   ],
+   "median_ms": 120.2,
+   "agree": {
+    "cosine_min": 0.874884,
+    "cosine_mean": 0.921411,
+    "relative_l2": 0.431536
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    79.2,
+    77.2,
+    76.2,
+    76.8,
+    62.2
+   ],
+   "median_ms": 76.8,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 8,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    89.2,
+    115.2,
+    95.0,
+    167.4,
+    97.8
+   ],
+   "median_ms": 97.8,
+   "agree": {
+    "cosine_min": 0.874884,
+    "cosine_mean": 0.921411,
+    "relative_l2": 0.431536
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.9,
+   "ms": [
+    151.5,
+    65.4,
+    82.6,
+    79.6,
+    102.2
+   ],
+   "median_ms": 82.6,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 16,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.9,
+   "ms": [
+    146.4,
+    134.7,
+    134.5,
+    141.8,
+    183.5
+   ],
+   "median_ms": 141.8,
+   "agree": {
+    "cosine_min": 0.874884,
+    "cosine_mean": 0.921411,
+    "relative_l2": 0.431536
+   }
+  }
+ ],
+ "reading": "OpenVINO BF16 with 4 threads: 76 ms (3x faster than the HIP path) at cosine 0.9998 vs FP32; FP32 OpenVINO 136 ms (8 threads); ORT CPU 178 ms. Not yet at the 50 ms target; Mac 15 ms. The APM is hidden under the VPM on the GPU today, so the gain of H02 is GPU time freed for the pipeline, not direct latency."
+}

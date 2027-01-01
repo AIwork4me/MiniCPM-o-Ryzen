@@ -92,7 +92,7 @@ def gpu_busy(sample_s=2):
 
 
 def bench(folder, work, mode, warm, reps, interval, timeout, quiet):
-    env = dict(os.environ, M02_BENCH_PORT=str(args.port), M02_BENCH_QUIET=str(quiet))
+    env = dict(os.environ, M02_BENCH_PORT=str(args.port), M02_BENCH_QUIET=str(quiet), M02_BENCH_SLICES=str(args.slices))
     cmd = ["node", "perf/m02/bench.mjs", str(folder), work, mode, str(warm), str(reps), str(interval)]
     with (folder / f"client-{mode}-{warm}-{reps}.log").open("wb") as log:
         try:
@@ -121,7 +121,7 @@ def trial(args):
         "input_sha256": perf.sha(packet), "reference_sha256": perf.sha(e000.REFERENCE), "model_sha256": model_digest(args.models),
         "work": args.work, "sessions": sessions, "interval_ms": args.interval, "port": args.port,
         "runner_sha256": perf.sha(Path(__file__)), "bench_sha256": perf.sha(ROOT / "perf/m02/bench.mjs"),
-        "agent": os.environ.get("M02_AGENT") or "agent",
+        "agent": os.environ.get("M02_AGENT") or "agent", "slices": args.slices,
         "fc_bench_sha256": perf.sha(ROOT / "scripts/fc-bench.mjs"), "engines_running": e000.engines(),
         "gpu_busy_before": gpu_busy(), "repo_head": r.git(ROOT, "rev-parse", "HEAD")}
     if args.dry_run:
@@ -262,6 +262,7 @@ def main():
     parser.add_argument("--metrics", action=argparse.BooleanOptionalAction, default=True,
                         help="sample CPU/GPU/NPU/memory counters of the engine into metrics.csv and write load.json (default on)")
     parser.add_argument("--metrics-interval", type=float, default=1.0)
+    parser.add_argument("--slices", type=int, default=0, help="session max_slice_nums (0 = the Desktop default of 1; the Mac reference sends 2)")
     args = parser.parse_args()
     trial(args)
 

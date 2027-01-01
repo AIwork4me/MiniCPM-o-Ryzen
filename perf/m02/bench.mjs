@@ -45,9 +45,12 @@ export function wavToFloat32(wav){
 
 // What the Desktop path puts on the wire: o5-adapter buildInit, the gateway's prepareInit
 // (reference-voice segments for FC) and the plain-mode shim (system_prompt + voice) for chat.
-export function desktopInit(fc,{work,manifest,wav}){
+// slices: the Desktop client sends no max_slice_nums (the engine then uses 1 = the 448x448 thumbnail,
+// 64 vision tokens). The Mac reference sends 2 (203 vision tokens); M02_BENCH_SLICES reproduces it.
+export function desktopInit(fc,{work,manifest,wav,slices}){
   const voice={source:'base64',format:'wav',data:wav};
   const base={protocol_version:'5',input_mode:'omni',mode:'full_duplex',fc_duplex:fc,generate_audio:true,tts_prompt_audio:voice};
+  if(slices)base.max_slice_nums=slices;
   if(fc)return {type:'session.init',payload:{...base,
     system:{segments:[{kind:'text',text:work.prompt},{kind:'text',text:'请模仿以下音色回答：'},{kind:'audio',audio:voice}],
       tools:[{type:'function',function:{name:manifest.name,description:manifest.description,parameters:manifest.paramsSchema}}]},
@@ -66,7 +69,7 @@ const rms=b64=>{
 };
 
 export async function replaySession({work,manifest,inputs,reference,fc,Socket=WebSocket,interval=1000,drain=5000,
-  quiet=10000,port=Number(process.env.M02_BENCH_PORT)||19295,maxEvents=20000}){
+  quiet=10000,port=Number(process.env.M02_BENCH_PORT)||19295,maxEvents=20000,slices=0}){
   const origin=performance.now(),clock=()=>performance.now()-origin;
   const socket=new Socket('ws://127.0.0.1:'+port+'/backend');
   const trace=startTrace(work,manifest);
@@ -101,7 +104,7 @@ export async function replaySession({work,manifest,inputs,reference,fc,Socket=We
     };
     timer=setTimeout(()=>finish(Error('init timeout')),300000);
     const frames=inputs.map(u=>JSON.stringify({type:'input.append',input:u}));
-    socket.onopen=()=>{try{socket.send(JSON.stringify(desktopInit(fc,{work,manifest,wav:reference})));}catch(e){finish(e);}};
+    socket.onopen=()=>{try{socket.send(JSON.stringify(desktopInit(fc,{work,manifest,wav:reference,slices})));}catch(e){finish(e);}};
     socket.onerror=()=>finish(Error('bench socket error'));
     socket.onclose=()=>finish(Error('connection closed without session.closed'));
     socket.onmessage=({data})=>{
@@ -169,8 +172,9 @@ async function main(){
   for(let i=0;i<Number(warm)+Number(reps);i++){
     let result;
     try{
-      result={index:i,warmup:i<Number(warm),mode,completed:true,...await replaySession({work,manifest,inputs,reference:reference.toString('base64'),
-        fc:MODES[mode],interval:Number(interval)||1000})};
+      const slices=Number(process.env.M02_BENCH_SLICES)||0;
+      result={index:i,warmup:i<Number(warm),mode,completed:true,slices,...await replaySession({work,manifest,inputs,reference:reference.toString('base64'),
+        fc:MODES[mode],interval:Number(interval)||1000,slices})};
     }catch(err){result={index:i,warmup:i<Number(warm),mode,completed:false,failure:String(err.message).slice(0,160)};process.exitCode=1;}
     fs.writeFileSync(join(folder,`session-${mode}-${i}.json`),JSON.stringify(result,null,1));
     const {events,units,audio,tools,...brief}=result;

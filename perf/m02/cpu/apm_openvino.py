@@ -89,7 +89,7 @@ def main():
             except Exception as exc:  # noqa: BLE001
                 report["rows"].append({"mode": mode, "threads": n, "error": str(exc)[:200]})
                 continue
-            req = compiled.create_request()
+            req = compiled.create_infer_request()
             for ref in refs:
                 feeds = {"mel": ref["mel"], "past_k": ref["past_k"], "past_v": ref["past_v"]}
                 # asynchronous request with the same buffers each run: what a streaming client does

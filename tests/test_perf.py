@@ -100,6 +100,9 @@ class WindowsPerf(unittest.TestCase):
             self.assertEqual(body[:-len(edit)],unfixed.read_bytes(),name)
         self.assertEqual(perf.PATCHED["m02-t02"],"m02/patches/apm-fix+metrics.patch")
         self.assertEqual(perf.PATCHED["m02-t03"],"m02/patches/apm-fix+g01+metrics.patch")
+        # G10a: same source as T03, one extra cmake option
+        self.assertEqual(perf.patches("m02-t03-wmma"),perf.patches("m02-t03"))
+        self.assertIn("-DGGML_HIP_ROCWMMA_FATTN=ON",set(perf.settings(self.root,"m02-t03-wmma"))-set(perf.settings(self.root,"m02-t03")))
 
     def make_wav(self,count=16000):
         with wave.open(str(self.root/"0000.wav"),"wb") as w:

@@ -38,20 +38,24 @@ def main():
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--calib", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--config", default="XINT8", choices=("XINT8", "A16W8", "A8W8", "BF16", "BFP16", "S16S8"))
+    ap.add_argument("--config", default="XINT8", choices=("XINT8", "A16W8", "A8W8", "BF16", "BFP16"))
     ap.add_argument("--frames", type=int, default=24, help="calibration frames to use")
     args = ap.parse_args()
+    import copy
+    import quark.onnx as qo
     from quark.onnx import ModelQuantizer
-    from quark.onnx.quantization.config.custom_config import get_default_config
     data = np.load(args.calib)
     reader = Reader(data["pixels"][:args.frames], data["pos"][:args.frames])
-    config = get_default_config(args.config)
+    # the new API: ModelQuantizer takes a QConfig (quark.onnx 0.11rc1); get_default_config returns the legacy class
+    configs = {"XINT8": qo.XINT8_QCONFIG, "A16W8": qo.A16W8_QCONFIG, "A8W8": qo.A8W8_QCONFIG, "BF16": qo.BF16_QCONFIG, "BFP16": qo.BFP16_QCONFIG}
+    config = copy.deepcopy(configs[args.config])
     config.use_external_data_format = True
+    print("QConfig:", config.global_config, "extra:", config.extra_options)
     args.out.mkdir(parents=True, exist_ok=True)
     out_model = args.out / f"vpm_o5_vit_{args.config.lower()}.onnx"
     quantizer = ModelQuantizer(config)
     t0 = time.perf_counter()
-    quantizer.quantize_model(str(args.model), str(out_model), calibration_data_reader=[reader])
+    quantizer.quantize_model(str(args.model), str(out_model), calibration_data_reader=reader)
     dt = time.perf_counter() - t0
     total = out_model.stat().st_size + sum(p.stat().st_size for p in args.out.glob(out_model.name + "*") if p != out_model)
     report = {"stage": f"Quark {args.config} quantisation", "config": args.config, "frames": args.frames, "seconds": round(dt, 1),
