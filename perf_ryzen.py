@@ -40,8 +40,11 @@ PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            # Phase 2 G02: compacted MoE tiling (AMD PR 63, hand port fe58a4a) on G01, with the metrics fix.
            "m02-g01-g02":"m02/patches/apm-fix+g01+g02+metrics.patch",
            # Phase 3 decode A/B on one binary: GGML_M02_MMVQ_OFF=1 routes small batches through MMQ.
-           "m02-t03-knobs":"m02/patches/apm-fix+g01+metrics+knobs.patch"}
-CMAKE_EXTRA = {"m02-t03-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON"}
+           "m02-t03-knobs":"m02/patches/apm-fix+g01+metrics+knobs.patch",
+           # Phase 6 / V06: the vision tower through ONNX Runtime inside the engine (OMNI_VISION_ORT_MODEL).
+           "m02-t03-ort":"m02/patches/apm-fix+g01+metrics+ort.patch"}
+CMAKE_EXTRA = {"m02-t03-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
+               "m02-t03-ort":["-DENABLE_ORT_VISION=ON","-DORT_ROOT=C:/Program Files/RyzenAI/1.7.1/onnxruntime"]}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
 TRACE = {"trace": "op-trace.patch", "trace-eager": "op-trace.patch"}
@@ -177,6 +180,7 @@ def source(case, create=False):
         r.run(["git","worktree","add","--detach",src,r.LOCK["engine"]],r.ENGINE)
         for patch in chain:
             r.run(["git","apply",patch],src)
+        r.run(["git","add","-N","."],src)  # files a patch creates must show in git diff --numstat
     if r.git(src,"rev-parse","HEAD")!=r.LOCK["engine"] or r.git(src,"diff","--numstat","HEAD")!=expected_numstat(chain).strip():
         raise ValueError("Unexpected source changes. Retain the old worktree and inspect it.")
     for patch in reversed(chain):
@@ -193,7 +197,8 @@ def settings(sdk, case):
     if case in KERNEL:
         flags.append(KERNEL[case])
     if case in CMAKE_EXTRA:
-        flags.append(CMAKE_EXTRA[case])
+        extra = CMAKE_EXTRA[case]
+        flags.extend([extra] if isinstance(extra, str) else extra)
     return flags
 
 

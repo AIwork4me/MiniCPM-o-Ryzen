@@ -1,0 +1,431 @@
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 393a189..e1dfec5 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -4067,6 +4067,19 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+     int mmq_x_best  = 0;
+     int ntiles_x_best = INT_MAX;
+ 
++    // ncols_max assumes every token can land in a single tile column range; for MoE that is the
++    // worst case of all tokens routed to one expert, but experts typically receive only
++    // ncols_dst/nchannels_y tokens. Tiling over ~2x that average keeps the common per-expert
++    // tiles filled instead of mostly empty; the 2x covers routing imbalance and larger batches
++    // converge back to ncols_max.
++    // Restricted to RDNA3.5, the only arch this MoE tile sizing was tuned/validated on.
++    // (M02 G01: hand port of AMD-Ecosystem/llama.cpp PR 39, fee8f992, onto OpenBMB de250a94.)
++    int64_t ncols_to_tile = args.ncols_max;
++    if (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc)) {
++        const int64_t ncols_per_expert = (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y;
++        ncols_to_tile = 2*ncols_per_expert < args.ncols_max ? 2*ncols_per_expert : args.ncols_max;
++    }
++
+     for (int mmq_x = 8; mmq_x <= mmq_x_max && ntiles_x_best > 1; mmq_x += 8) {
+         const int granularity = mmq_get_granularity_host(mmq_x, cc);
+ 
+@@ -4074,7 +4087,7 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+             continue;
+         }
+ 
+-        const int ntiles_x = (args.ncols_max + mmq_x - 1) / mmq_x;
++        const int ntiles_x = (ncols_to_tile + mmq_x - 1) / mmq_x;
+ 
+         if (ntiles_x < ntiles_x_best) {
+             mmq_x_best = mmq_x;
+diff --git a/tools/omni/CMakeLists.txt b/tools/omni/CMakeLists.txt
+index fbd62b4..9032313 100644
+--- a/tools/omni/CMakeLists.txt
++++ b/tools/omni/CMakeLists.txt
+@@ -99,6 +99,7 @@ add_library(omni
+             audition.cpp
+             audition.h
+             vision.cpp
++            vision_ort.cpp
+             vision.h
+             omni-impl.h
+             token2wav/token2wav-impl.cpp
+@@ -156,6 +157,20 @@ if(ENABLE_TRT_VOCODER)
+     target_compile_definitions(omni PRIVATE ENABLE_TRT_VOCODER)
+ endif()
+ target_include_directories(omni PUBLIC  .)
++
++# ---- M02: ONNX Runtime vision tower (OMNI_VISION_ORT_MODEL at runtime) ----
++option(ENABLE_ORT_VISION "Run the vision tower through ONNX Runtime inside the engine (M02)" OFF)
++if(ENABLE_ORT_VISION)
++    if(NOT ORT_ROOT AND DEFINED ENV{ORT_ROOT})
++        set(ORT_ROOT "$ENV{ORT_ROOT}")
++    endif()
++    if(NOT EXISTS "${ORT_ROOT}/lib/onnxruntime.lib" OR NOT EXISTS "${ORT_ROOT}/include/onnxruntime/core/session/onnxruntime_c_api.h")
++        message(FATAL_ERROR "ENABLE_ORT_VISION needs ORT_ROOT with lib/onnxruntime.lib and include/onnxruntime/core/session (Ryzen AI ships one)")
++    endif()
++    target_compile_definitions(omni PRIVATE ENABLE_ORT_VISION)
++    target_include_directories(omni PRIVATE "${ORT_ROOT}/include/onnxruntime/core/session")
++    target_link_libraries(omni PRIVATE "${ORT_ROOT}/lib/onnxruntime.lib")
++endif()
+ target_include_directories(omni PRIVATE ../..)
+ target_include_directories(omni PRIVATE ../../vendor)
+ target_include_directories(omni PRIVATE ../mtmd)
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+index 3e0ee52..fbc2b30 100644
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -247,6 +247,7 @@ struct audition_weights {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -326,6 +327,7 @@ struct audition_ctx {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -360,6 +362,25 @@ struct audition_ctx {
+     }
+ };
+ 
++// ggml_conv_1d hardcodes an F16 im2col and passes it as the MUL_MAT src0 with
++// the weights as src1. The CPU backend only accepts F32 activations as src1,
++// so F16 conv weights fail the scheduler. Use an F32 im2col and keep the
++// weights as src0 (F16 weights x F32 activations is supported everywhere).
++static ggml_tensor * audition_conv_1d_ph(
++        ggml_context * ctx,
++        ggml_tensor  * weight,
++        ggml_tensor  * input,
++        int            stride,
++        int            dilation) {
++    ggml_tensor * im2col = ggml_im2col(ctx, weight, input, stride, 0, weight->ne[0] / 2, 0, dilation, 0, false, GGML_TYPE_F32);
++    ggml_tensor * result = ggml_mul_mat(
++        ctx,
++        ggml_reshape_2d(ctx, weight, weight->ne[0] * weight->ne[1], weight->ne[2]),
++        ggml_reshape_2d(ctx, im2col, im2col->ne[0], im2col->ne[2] * im2col->ne[1]));
++    result = ggml_cont(ctx, ggml_transpose(ctx, result));
++    return ggml_reshape_3d(ctx, result, im2col->ne[1], weight->ne[2], im2col->ne[2]);
++}
++
+ struct audition_graph {
+     audition_ctx * ctx;
+     const audition_model & model;
+@@ -456,12 +477,12 @@ struct audition_graph {
+             //         model.whisper_e_conv_1_w->ne[2], model.whisper_e_conv_1_w->ne[3]);
+             
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+             cur = ggml_gelu(ctx0, cur);
+             
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+             cur = ggml_gelu(ctx0, cur);
+ 
+diff --git a/tools/omni/vision.cpp b/tools/omni/vision.cpp
+index 8cd51f7..ba5dbec 100644
+--- a/tools/omni/vision.cpp
++++ b/tools/omni/vision.cpp
+@@ -2,6 +2,7 @@
+ #include "vision.h"
+ #include "vision-attention.h"
+ #include "vision-window.h"
++#include "vision_ort.h"
+ 
+ // Preloaded CoreML encoder handle; defined here so both omni_init and vision_init see it.
+ void * g_preloaded_encoder = nullptr;
+@@ -342,6 +343,10 @@ struct vision_ctx {
+ 
+     // TensorRT engine path
+     std::string trt_engine_path;
++    // M02: ONNX Runtime vision tower (OMNI_VISION_ORT_MODEL); replaces the packed ggml graph when set.
++    vision_ort_state * ort = nullptr;
++    bool ort_checked = false;
++    bool ort_failed = false;
+ 
+     ggml_backend_sched_ptr sched;
+ 
+@@ -2835,6 +2840,7 @@ void vision_free(vision_ctx * ctx) {
+     if (ctx == nullptr) {
+         return;
+     }
++    vision_ort_free(ctx->ort);
+ #if defined(ENABLE_COREML)
+     if (ctx->coreml_model) {
+         clip_coreml_closeModel(ctx->coreml_model);
+@@ -4197,6 +4203,34 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+     if (!vision_set_packed_plan_inputs(ctx, gf, plan)) {
+         return false;
+     }
++    if (!ctx->ort_failed) {
++        // M02: route this packed encode through the ONNX Runtime tower when one is configured; any
++        // failure disables the path for the process and the ggml graph below is used as before.
++        const int n_chunks = (int) std::max<size_t>(1, plan.chunks.size());
++        if (!ctx->ort_checked) {
++            ctx->ort_checked = true;
++            ctx->ort = vision_ort_load(ctx->model.position_embeddings, (int) (plan.total_tokens_in / n_chunks),
++                                           (int) (plan.total_tokens_out / n_chunks));
++        }
++        if (ctx->ort) {
++            std::vector<float> host(raw_bytes / sizeof(float));
++            ggml_backend_tensor_get(inp_raw, host.data(), 0, raw_bytes);
++            std::vector<int32_t> positions;
++            vision_make_positions(plan, positions);
++            double ort_ms = 0.0;
++            if (vision_ort_run(ctx->ort, host.data(), positions.data(), n_chunks, (int) (plan.total_tokens_in / n_chunks), out, ort_ms)) {
++                static int ort_logged = 0;
++                if (ort_logged++ < 3) {
++                    LOG_INF("%s: packed encode through ONNX Runtime: chunks=%d tokens_out=%d ms=%.1f\n", __func__, n_chunks,
++                            (int) plan.total_tokens_out, ort_ms);
++                }
++                return true;
++            }
++            ctx->ort_failed = true;
++            vision_ort_free(ctx->ort);
++        }
++    }
++
+ 
+     ggml_backend_dev_t dev = ggml_backend_get_device(ctx->backend_cpu);
+     ggml_backend_reg_t reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
+diff --git a/tools/omni/vision_ort.cpp b/tools/omni/vision_ort.cpp
+new file mode 100644
+index 0000000..bc091b0
+--- /dev/null
++++ b/tools/omni/vision_ort.cpp
+@@ -0,0 +1,182 @@
++// See vision_ort.h. The ggml side is only touched for the positional table (a model tensor).
++#include "vision_ort.h"
++
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <memory>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++#include "ggml.h"
++#include "ggml-backend.h"
++#include "ggml-cpu.h"
++
++#if defined(ENABLE_ORT_VISION)
++#include <onnxruntime_cxx_api.h>
++#endif
++
++bool vision_ort_compiled() {
++#if defined(ENABLE_ORT_VISION)
++    return true;
++#else
++    return false;
++#endif
++}
++
++struct vision_ort_state {
++    bool failed = false;
++    std::string ep = "cpu";
++    int dim = 0, out_dim = 0, tokens_in = 0, tokens_out = 0;
++    std::vector<float> pos_table;     // [rows][dim]
++    std::vector<float> pixels, pos, result;
++#if defined(ENABLE_ORT_VISION)
++    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "omni-vision-ort"};
++
++    Ort::SessionOptions opts;
++    std::unique_ptr<Ort::Session> session;
++    Ort::MemoryInfo mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
++#endif
++};
++
++static bool env_flag(const char * key, std::string & value) {
++    const char * e = std::getenv(key);
++    if (!e || !*e) {
++        return false;
++    }
++    value = e;
++    return true;
++}
++
++vision_ort_state * vision_ort_load(const ggml_tensor * position_embeddings, int tokens_in_per_chunk, int tokens_out_per_chunk) {
++    std::string model;
++    if (!env_flag("OMNI_VISION_ORT_MODEL", model)) {
++        return nullptr;
++    }
++    vision_ort_state * st = new vision_ort_state();
++    st->tokens_in = tokens_in_per_chunk;
++    st->tokens_out = tokens_out_per_chunk;
++    std::string ep;
++    if (env_flag("OMNI_VISION_ORT_EP", ep)) {
++        st->ep = ep;
++    }
++#if defined(ENABLE_ORT_VISION)
++    try {
++        const auto t0 = std::chrono::steady_clock::now();
++        st->opts.SetIntraOpNumThreads(8);
++        st->opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
++        if (st->ep == "npu") {
++            // the EP wants absolute Windows paths for its cache
++            std::filesystem::path model_path(model);
++            const std::string cache = std::filesystem::absolute(model_path.parent_path() / "ort-cache").string();
++            std::filesystem::create_directories(cache);
++            st->opts.AppendExecutionProvider("VitisAIExecutionProvider", {{"target", "X2"}, {"cache_dir", cache}, {"enable_cache_file_io_in_mem", "1"}});
++        }
++        // ORTCHAR_T is wchar_t on Windows
++        const std::wstring path = std::filesystem::absolute(std::filesystem::path(model)).wstring();
++        st->session = std::make_unique<Ort::Session>(st->env, path.c_str(), st->opts);
++        Ort::AllocatorWithDefaultOptions alloc;
++        const auto in0 = st->session->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
++        const auto in1 = st->session->GetInputTypeInfo(1).GetTensorTypeAndShapeInfo().GetShape();
++        const auto out0 = st->session->GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
++        // pixels [1,3,14,T*14], pos [1,T,dim], embeddings [1,tokens_out,out_dim]
++        if (in0.size() != 4 || in1.size() != 3 || out0.size() != 3 || in0[3] <= 0 || in1[1] <= 0 || in1[2] <= 0 || out0[1] <= 0 || out0[2] <= 0 ||
++            in0[3] != st->tokens_in * 14 || in1[1] != st->tokens_in || out0[1] != st->tokens_out) {
++            throw std::runtime_error("model shape does not match this vision tower");
++        }
++        st->dim = (int) in1[2];
++        st->out_dim = (int) out0[2];
++        if (!position_embeddings || position_embeddings->ne[0] != st->dim) {
++            throw std::runtime_error("positional table dimension differs from the ONNX model");
++        }
++        const int64_t rows = position_embeddings->ne[1];
++        st->pos_table.resize((size_t) rows * st->dim);
++        const size_t nbytes = ggml_nbytes(position_embeddings);
++        std::vector<uint8_t> raw(nbytes);
++        ggml_backend_tensor_get(position_embeddings, raw.data(), 0, nbytes);
++        if (position_embeddings->type == GGML_TYPE_F32) {
++            std::memcpy(st->pos_table.data(), raw.data(), nbytes);
++        } else if (position_embeddings->type == GGML_TYPE_F16) {
++            const ggml_fp16_t * src = (const ggml_fp16_t *) raw.data();
++            for (int64_t i = 0; i < rows; ++i) {
++                ggml_fp16_to_fp32_row(src + i * st->dim, st->pos_table.data() + i * st->dim, st->dim);
++            }
++        } else {
++            throw std::runtime_error("positional table must be F32 or F16");
++        }
++        st->pixels.resize((size_t) 3 * 14 * st->tokens_in * 14);
++        st->pos.resize((size_t) st->tokens_in * st->dim);
++        st->result.resize((size_t) st->tokens_out * st->out_dim);
++        std::fprintf(stderr, "[prof] encoder ORT: loaded %s (%s) in %.1f s: %d patches -> %d tokens x %d\n", model.c_str(),
++                     st->ep.c_str(), std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
++                     st->tokens_in, st->tokens_out, st->out_dim);
++        return st;
++    } catch (const std::exception & e) {
++        std::fprintf(stderr, "vision_ort_load: %s (falling back to the ggml vision graph)\n", e.what());
++    }
++#else
++    (void) position_embeddings;
++    std::fprintf(stderr, "vision_ort_load: OMNI_VISION_ORT_MODEL set but the engine was built without ENABLE_ORT_VISION\n");
++#endif
++    delete st;
++    return nullptr;
++}
++
++void vision_ort_free(vision_ort_state * & state) {
++    delete state;
++    state = nullptr;
++}
++
++bool vision_ort_run(vision_ort_state * st, const float * strip, const int32_t * positions, int n_chunks,
++                    int tokens_in_per_chunk, float * out, double & ms) {
++    if (!st || st->failed || tokens_in_per_chunk != st->tokens_in || n_chunks < 1) {
++        return false;
++    }
++#if defined(ENABLE_ORT_VISION)
++    const auto t0 = std::chrono::steady_clock::now();
++    const int64_t row = (int64_t) tokens_in_per_chunk * n_chunks * 14;   // one (channel, patch-row) line of the strip
++    const int64_t chunk_w = (int64_t) tokens_in_per_chunk * 14;
++    const int64_t chunk_elems = (int64_t) 3 * 14 * chunk_w;
++    try {
++        for (int c = 0; c < n_chunks; ++c) {
++            // strip [3][14][n_chunks * tokens_in * 14] -> this chunk's [3][14][tokens_in * 14]
++            for (int plane = 0; plane < 3 * 14; ++plane) {
++                std::memcpy(st->pixels.data() + plane * chunk_w, strip + plane * row + c * chunk_w, chunk_w * sizeof(float));
++            }
++            for (int t = 0; t < tokens_in_per_chunk; ++t) {
++                const int32_t r = positions[c * tokens_in_per_chunk + t];
++                if (r < 0 || (size_t) r * st->dim + st->dim > st->pos_table.size()) {
++                    throw std::runtime_error("position row out of range");
++                }
++                std::memcpy(st->pos.data() + (size_t) t * st->dim, st->pos_table.data() + (size_t) r * st->dim, st->dim * sizeof(float));
++            }
++            std::vector<int64_t> pixels_shape = {1, 3, 14, (int64_t) tokens_in_per_chunk * 14};
++            std::vector<int64_t> pos_shape = {1, tokens_in_per_chunk, st->dim};
++            Ort::Value pixels = Ort::Value::CreateTensor<float>(st->mem, st->pixels.data(), st->pixels.size(), pixels_shape.data(), pixels_shape.size());
++            Ort::Value pos = Ort::Value::CreateTensor<float>(st->mem, st->pos.data(), st->pos.size(), pos_shape.data(), pos_shape.size());
++            const char * names[] = {"pixels", "pos"};
++            const char * out_names[] = {"embeddings"};
++            Ort::Value outputs[1];
++            st->session->Run(Ort::RunOptions{nullptr}, names, &pixels, 2, out_names, outputs, 1);
++            const float * emb = outputs[0].GetTensorMutableData<float>();
++            const size_t n = (size_t) st->tokens_out * st->out_dim;
++            const auto shape = outputs[0].GetTensorTypeAndShapeInfo().GetShape();
++            if (shape.size() != 3 || shape[1] != st->tokens_out || shape[2] != st->out_dim) {
++                throw std::runtime_error("unexpected embeddings shape");
++            }
++            std::memcpy(out + (size_t) c * n, emb, n * sizeof(float));
++        }
++        ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++        return true;
++    } catch (const std::exception & e) {
++        st->failed = true;
++        std::fprintf(stderr, "vision_ort_run: %s (falling back to the ggml vision graph for this process)\n", e.what());
++    }
++#else
++    (void) strip; (void) positions; (void) out;
++#endif
++    return false;
++}
+diff --git a/tools/omni/vision_ort.h b/tools/omni/vision_ort.h
+new file mode 100644
+index 0000000..374db5a
+--- /dev/null
++++ b/tools/omni/vision_ort.h
+@@ -0,0 +1,22 @@
++// M02 Phase 6: the vision tower through ONNX Runtime inside the engine process.
++//
++// Build with -DENABLE_ORT_VISION=ON -DORT_ROOT=<Ryzen AI>/onnxruntime (include/ + lib/onnxruntime.lib);
++// at runtime set OMNI_VISION_ORT_MODEL=<vpm_o5_vit*.onnx> to route every packed vision encode through
++// that model (the exporter's tower: tools/omni/convert/convert_o5_vit_coreml.py, one 448x448 tile ->
++// 64 tokens x 2048). OMNI_VISION_ORT_EP=npu selects VitisAIExecutionProvider (XDNA 2), anything else
++// the CPU provider. Any load or run failure is logged once and the ggml graph is used instead.
++#pragma once
++#include <cstddef>
++#include <cstdint>
++
++struct ggml_tensor;
++struct vision_ort_state;
++
++bool vision_ort_compiled();
++// Loads the model named by the environment and the positional table; null when not requested.
++vision_ort_state * vision_ort_load(const ggml_tensor * position_embeddings, int tokens_in_per_chunk, int tokens_out_per_chunk);
++void vision_ort_free(vision_ort_state * & state);
++// strip: the packed pixels as the ggml graph's inp_raw ([3][14][tokens_in * 14], chunks back to back
++// on the last axis); positions: bucket row per input token (all chunks); out: [tokens_out][out_dim].
++bool vision_ort_run(vision_ort_state * state, const float * strip, const int32_t * positions, int n_chunks,
++                    int tokens_in_per_chunk, float * out, double & ms);
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+index 81f99f6..bfd5ff5 100644
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -2402,7 +2402,6 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             const auto t_prefill_end = std::chrono::steady_clock::now();
+             const double prefill_ms = elapsed_ms(t_prefill_start, t_prefill_end);
+             stamp_progress(); // prefill finished
+-            const int fc_unit_index = octx->fc_unit_index;
+ 
+             // The dedicated FC writer streams events while this handler waits for
+             // both segments. Only a successful non-spoken decode commits the unit.
+@@ -2447,6 +2446,9 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             }
+             {
+                 // Per-Unit metrics event on the FC realtime stream.
++                // Prefill only queued work. Read the index after both decodes
++                // completed, before this WS handler can submit the next unit.
++                const int fc_unit_index = octx->fc_unit_index;
+                 const int steps = octx->fc_last_non_spoken_steps.load(std::memory_order_relaxed);
+                 json m;
+                 m["type"] = "response.unit.metrics";

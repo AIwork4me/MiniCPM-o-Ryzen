@@ -109,6 +109,15 @@ def trial(args):
         raise FileNotFoundError("default_ref_audio.wav")
     sdk = args.sdk.resolve()
     app_dir, runtime = e000.stage_runtime(args.runtime, args.bin.resolve(), sdk)
+    # extra DLLs an experiment links against (ONNX Runtime and its execution providers): copied beside
+    # the engine, outside runtime.json, so the staged HIP runtime record stays what it was
+    extra_dlls = {}
+    for dll_dir in args.dll_dir:
+        for dll in sorted(Path(dll_dir).glob("*.dll")):
+            if (app_dir / dll.name).is_file():
+                continue
+            shutil.copy2(dll, app_dir / dll.name)
+            extra_dlls[dll.name] = {"sha256": perf.sha(app_dir / dll.name), "bytes": (app_dir / dll.name).stat().st_size}
     env = e000.child_env(sdk, args.set, os.environ)
     packet = args.packet.resolve()
     identity = {
@@ -123,7 +132,7 @@ def trial(args):
         "runner_sha256": perf.sha(Path(__file__)), "bench_sha256": perf.sha(ROOT / "perf/m02/bench.mjs"),
         "agent": os.environ.get("M02_AGENT") or "agent", "slices": args.slices,
         "fc_bench_sha256": perf.sha(ROOT / "scripts/fc-bench.mjs"), "engines_running": e000.engines(),
-        "gpu_busy_before": gpu_busy(), "repo_head": r.git(ROOT, "rev-parse", "HEAD")}
+        "gpu_busy_before": gpu_busy(), "repo_head": r.git(ROOT, "rev-parse", "HEAD"), "extra_dlls": extra_dlls}
     if args.dry_run:
         print(json.dumps(e000.scrub(identity), ensure_ascii=False, indent=2))
         return None
@@ -268,6 +277,8 @@ def main():
     parser.add_argument("--metrics", action=argparse.BooleanOptionalAction, default=True,
                         help="sample CPU/GPU/NPU/memory counters of the engine into metrics.csv and write load.json (default on)")
     parser.add_argument("--metrics-interval", type=float, default=1.0)
+    parser.add_argument("--dll-dir", action="append", default=[], metavar="DIR",
+                        help="copy every *.dll of DIR next to the engine before it starts (repeatable)")
     parser.add_argument("--slices", type=int, default=0, help="session max_slice_nums (0 = the Desktop default of 1; the Mac reference sends 2)")
     args = parser.parse_args()
     trial(args)
