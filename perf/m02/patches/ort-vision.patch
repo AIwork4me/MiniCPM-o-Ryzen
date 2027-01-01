@@ -32,7 +32,7 @@ index fbd62b4..9032313 100644
  target_include_directories(omni PRIVATE ../../vendor)
  target_include_directories(omni PRIVATE ../mtmd)
 diff --git a/tools/omni/vision.cpp b/tools/omni/vision.cpp
-index 8cd51f7..7651ee5 100644
+index 8cd51f7..f0f27dc 100644
 --- a/tools/omni/vision.cpp
 +++ b/tools/omni/vision.cpp
 @@ -2,6 +2,7 @@
@@ -62,17 +62,20 @@ index 8cd51f7..7651ee5 100644
  #if defined(ENABLE_COREML)
      if (ctx->coreml_model) {
          clip_coreml_closeModel(ctx->coreml_model);
-@@ -4197,6 +4203,36 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+@@ -4197,6 +4203,40 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
      if (!vision_set_packed_plan_inputs(ctx, gf, plan)) {
          return false;
      }
++    std::vector<float> ort_out;
++    double ort_ms = 0.0;
++    bool ort_done = false;
 +    if (!ctx->ort_failed) {
 +        // M02: route this packed encode through the ONNX Runtime tower when one is configured; any
 +        // failure disables the path for the process and the ggml graph below is used as before.
 +        const int n_chunks = (int) std::max<size_t>(1, plan.chunks.size());
 +        if (!ctx->ort_checked) {
 +            ctx->ort_checked = true;
-+            // every chunk is one 448x448 tile: read its geometry from the plan itself
++            // every chunk is one tile: read its geometry from the plan itself
 +            const int tokens_in = plan.chunks.at(0).tokens_in;
 +            const int tokens_out = plan.chunks.at(0).tokens_out;
 +            ctx->ort = vision_ort_load(ctx->model.position_embeddings, tokens_in, tokens_out);
@@ -82,29 +85,71 @@ index 8cd51f7..7651ee5 100644
 +            ggml_backend_tensor_get(inp_raw, host.data(), 0, raw_bytes);
 +            std::vector<int32_t> positions;
 +            vision_make_positions(plan, positions);
-+            double ort_ms = 0.0;
-+            if (vision_ort_run(ctx->ort, host.data(), positions.data(), n_chunks, plan.chunks.at(0).tokens_in, out, ort_ms)) {
++            ort_out.resize((size_t) vision_n_mmproj_embd(ctx) * plan.total_tokens_out);
++            ort_done = vision_ort_run(ctx->ort, host.data(), positions.data(), n_chunks, plan.chunks.at(0).tokens_in, ort_out.data(), ort_ms);
++            if (ort_done) {
 +                static int ort_logged = 0;
 +                if (ort_logged++ < 3) {
 +                    LOG_INF("%s: packed encode through ONNX Runtime: chunks=%d tokens_out=%d ms=%.1f\n", __func__, n_chunks,
 +                            (int) plan.total_tokens_out, ort_ms);
 +                }
-+                return true;
++            } else {
++                ctx->ort_failed = true;
++                vision_ort_free(ctx->ort);
 +            }
-+            ctx->ort_failed = true;
-+            vision_ort_free(ctx->ort);
 +        }
 +    }
 +
  
      ggml_backend_dev_t dev = ggml_backend_get_device(ctx->backend_cpu);
      ggml_backend_reg_t reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
+@@ -4235,6 +4275,40 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+         return false;
+     }
+     ggml_backend_tensor_get(embeddings, out, 0, (size_t) expected * sizeof(float));
++    if (ort_done) {
++        // OMNI_VISION_ORT_COMPARE=1 keeps the ggml result and logs how far the ONNX tower is from it
++        // (per-token cosine, relative L2); otherwise the ONNX result replaces it.
++        if (vision_ort_compare()) {
++            const int dim = vision_n_mmproj_embd(ctx);
++            const int ntok = (int) (expected / dim);
++            double cos_min = 1.0, cos_sum = 0.0, num = 0.0, den = 0.0;
++            for (int t = 0; t < ntok; ++t) {
++                const float * a = ort_out.data() + (size_t) t * dim;
++                const float * b = out + (size_t) t * dim;
++                double dot = 0.0, na = 0.0, nb = 0.0, diff = 0.0;
++                for (int i = 0; i < dim; ++i) {
++                    dot += (double) a[i] * b[i];
++                    na += (double) a[i] * a[i];
++                    nb += (double) b[i] * b[i];
++                    diff += (double) (a[i] - b[i]) * (a[i] - b[i]);
++                }
++                const double c = dot / (std::sqrt(na * nb) + 1e-12);
++                cos_min = std::min(cos_min, c);
++                cos_sum += c;
++                num += diff;
++                den += nb;
++            }
++            static int cmp_logged = 0;
++            if (cmp_logged++ < 6) {
++                LOG_INF("%s: ONNX vs ggml embeddings: tokens=%d cosine_min=%.6f cosine_mean=%.6f rel_l2=%.6f ggml_absmax=%.4f\n",
++                        __func__, ntok, cos_min, cos_sum / std::max(1, ntok), std::sqrt(num / (den + 1e-12)),
++                        *std::max_element(out, out + expected, [](float x, float y) { return std::fabs(x) < std::fabs(y); }));
++            }
++        } else {
++            std::memcpy(out, ort_out.data(), (size_t) expected * sizeof(float));
++        }
++        return true;
++    }
+     return true;
+ }
+ 
 diff --git a/tools/omni/vision_ort.cpp b/tools/omni/vision_ort.cpp
 new file mode 100644
-index 0000000..16d4678
+index 0000000..db21f96
 --- /dev/null
 +++ b/tools/omni/vision_ort.cpp
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,231 @@
 +// See vision_ort.h. The ggml side is only touched for the positional table (a model tensor).
 +#include "vision_ort.h"
 +
@@ -140,6 +185,9 @@ index 0000000..16d4678
 +    int dim = 0, out_dim = 0, tokens_in = 0, tokens_out = 0;
 +    std::vector<float> pos_table;     // [rows][dim]
 +    std::vector<float> pixels, pos, result;
++    bool half = false;                 // the FP16 export takes float16 inputs: the engine's F32 buffers are converted
++
++    std::vector<Ort::Float16_t> pixels_h, pos_h;
 +#if defined(ENABLE_ORT_VISION)
 +    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "omni-vision-ort"};
 +
@@ -148,6 +196,14 @@ index 0000000..16d4678
 +    Ort::MemoryInfo mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
 +#endif
 +};
++
++bool vision_ort_compare() {
++    static const bool on = [] {
++        const char * e = std::getenv("OMNI_VISION_ORT_COMPARE");
++        return e && *e && *e != '0';
++    }();
++    return on;
++}
 +
 +static bool env_flag(const char * key, std::string & value) {
 +    const char * e = std::getenv(key);
@@ -226,6 +282,11 @@ index 0000000..16d4678
 +        st->pixels.resize((size_t) 3 * 14 * st->tokens_in * 14);
 +        st->pos.resize((size_t) st->tokens_in * st->dim);
 +        st->result.resize((size_t) st->tokens_out * st->out_dim);
++        st->half = st->session->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16;
++        if (st->half) {
++            st->pixels_h.resize(st->pixels.size());
++            st->pos_h.resize(st->pos.size());
++        }
 +        std::fprintf(stderr, "[prof] encoder ORT: loaded %s (%s) in %.1f s: %d patches -> %d tokens x %d\n", model.c_str(),
 +                     st->ep.c_str(), std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
 +                     st->tokens_in, st->tokens_out, st->out_dim);
@@ -271,15 +332,37 @@ index 0000000..16d4678
 +            }
 +            std::vector<int64_t> pixels_shape = {1, 3, 14, (int64_t) tokens_in_per_chunk * 14};
 +            std::vector<int64_t> pos_shape = {1, tokens_in_per_chunk, st->dim};
-+            Ort::Value inputs[] = {
-+                Ort::Value::CreateTensor<float>(st->mem, st->pixels.data(), st->pixels.size(), pixels_shape.data(), pixels_shape.size()),
-+                Ort::Value::CreateTensor<float>(st->mem, st->pos.data(), st->pos.size(), pos_shape.data(), pos_shape.size()),
-+            };
++            Ort::Value inputs[2];
++            if (st->half) {
++                for (size_t i = 0; i < st->pixels.size(); ++i) {
++                    st->pixels_h[i] = Ort::Float16_t(st->pixels[i]);
++                }
++                for (size_t i = 0; i < st->pos.size(); ++i) {
++                    st->pos_h[i] = Ort::Float16_t(st->pos[i]);
++                }
++                inputs[0] = Ort::Value::CreateTensor<Ort::Float16_t>(st->mem, st->pixels_h.data(), st->pixels_h.size(), pixels_shape.data(), pixels_shape.size());
++                inputs[1] = Ort::Value::CreateTensor<Ort::Float16_t>(st->mem, st->pos_h.data(), st->pos_h.size(), pos_shape.data(), pos_shape.size());
++            } else {
++                inputs[0] = Ort::Value::CreateTensor<float>(st->mem, st->pixels.data(), st->pixels.size(), pixels_shape.data(), pixels_shape.size());
++                inputs[1] = Ort::Value::CreateTensor<float>(st->mem, st->pos.data(), st->pos.size(), pos_shape.data(), pos_shape.size());
++            }
 +            const char * names[] = {"pixels", "pos"};
 +            const char * out_names[] = {"embeddings"};
 +            Ort::Value outputs[1];
 +            st->session->Run(Ort::RunOptions{nullptr}, names, inputs, 2, out_names, outputs, 1);
-+            const float * emb = outputs[0].GetTensorMutableData<float>();
++            std::vector<float> emb_f;
++            const float * emb;
++            if (outputs[0].GetTensorTypeAndShapeInfo().GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16) {
++                const Ort::Float16_t * h = outputs[0].GetTensorMutableData<Ort::Float16_t>();
++                const size_t total = st->tokens_out * st->out_dim;
++                emb_f.resize(total);
++                for (size_t i = 0; i < total; ++i) {
++                    emb_f[i] = static_cast<float>(h[i]);
++                }
++                emb = emb_f.data();
++            } else {
++                emb = outputs[0].GetTensorMutableData<float>();
++            }
 +            const size_t n = (size_t) st->tokens_out * st->out_dim;
 +            const auto shape = outputs[0].GetTensorTypeAndShapeInfo().GetShape();
 +            if (shape.size() != 3 || shape[1] != st->tokens_out || shape[2] != st->out_dim) {
@@ -300,10 +383,10 @@ index 0000000..16d4678
 +}
 diff --git a/tools/omni/vision_ort.h b/tools/omni/vision_ort.h
 new file mode 100644
-index 0000000..374db5a
+index 0000000..fa7c79b
 --- /dev/null
 +++ b/tools/omni/vision_ort.h
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,24 @@
 +// M02 Phase 6: the vision tower through ONNX Runtime inside the engine process.
 +//
 +// Build with -DENABLE_ORT_VISION=ON -DORT_ROOT=<Ryzen AI>/onnxruntime (include/ + lib/onnxruntime.lib);
@@ -319,6 +402,8 @@ index 0000000..374db5a
 +struct vision_ort_state;
 +
 +bool vision_ort_compiled();
++// OMNI_VISION_ORT_COMPARE=1: keep the ggml embeddings and only log the ONNX tower's deviation.
++bool vision_ort_compare();
 +// Loads the model named by the environment and the positional table; null when not requested.
 +vision_ort_state * vision_ort_load(const ggml_tensor * position_embeddings, int tokens_in_per_chunk, int tokens_out_per_chunk);
 +void vision_ort_free(vision_ort_state * & state);
