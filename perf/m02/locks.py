@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DIR = ROOT / ".local" / "m02" / "locks"
-RESOURCES = ("BENCH", "BUILD")
+RESOURCES = ("BENCH", "BUILD", "CPU")
 COMPILERS = ("ninja.exe", "clang++.exe", "clang.exe", "clang-cl.exe", "clang-linker-wrapper.exe", "ld.lld.exe", "lld-link.exe", "cl.exe", "link.exe")
 k32 = ctypes.WinDLL("kernel32", use_last_error=True)
 k32.OpenProcess.restype = ctypes.c_void_p
@@ -166,3 +166,34 @@ def wait_no_builders(wait_s=0):
         if not pids or time.monotonic() >= deadline:
             return pids
         time.sleep(5)
+
+
+def cpu_jobs():
+    """Live holders of CPU: a quantization, export or calibration that takes most cores and memory
+    (not a compiler, so builders() would not see it) and would skew any measurement running beside it."""
+    info = read("CPU")
+    if info and _clear_stale(DIR / "CPU.lock", info):
+        info = None
+    return [info] if info else []
+
+
+def run_under(resource, purpose, cmd):
+    """Run cmd as a child under RESOURCE (waiting out a live holder) and always release afterwards."""
+    path = acquire(resource, purpose, wait_s=86400)
+    try:
+        return sp.call(cmd)
+    finally:
+        release(path)
+
+
+if __name__ == "__main__":
+    #   python perf/m02/locks.py status
+    #   python perf/m02/locks.py CPU "quark XINT8 half A" -- cmd /c q.bat vpm_v04_quark.py ...
+    import sys
+    if len(sys.argv) == 2 and sys.argv[1] == "status":
+        print(json.dumps({**holders(), "builders": builders(), "screensavers": screensavers()}, ensure_ascii=False, indent=1))
+    elif len(sys.argv) >= 4 and sys.argv[1] in RESOURCES and sys.argv[3] == "--":
+        sys.exit(run_under(sys.argv[1], sys.argv[2], sys.argv[4:]))
+    else:
+        print(__doc__)
+        print("usage: locks.py status | locks.py <BENCH|BUILD|CPU> <purpose> -- <command>")

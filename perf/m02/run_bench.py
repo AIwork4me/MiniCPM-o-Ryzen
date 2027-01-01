@@ -146,7 +146,7 @@ def trial(args):
     clean_since = None
     while time.monotonic() < deadline:
         busy = locks.wait_no_builders(0) or [e for e in e000.engines() if e not in identity["engines_running"]] or (
-            [locks.read("BENCH")] if locks.read("BENCH") else []) or locks.screensavers()
+            [locks.read("BENCH")] if locks.read("BENCH") else []) or ([] if args.functional else locks.screensavers()) or locks.cpu_jobs()
         if not busy:
             # the OLED screensaver relaunches itself: only start after 20 s without it, never in a gap
             clean_since = clean_since if clean_since is not None else time.monotonic()
@@ -158,15 +158,18 @@ def trial(args):
     still_builds = locks.wait_no_builders(0)
     others = [e for e in e000.engines() if e not in identity["engines_running"]]
     scr = locks.screensavers()
-    if still_builds or others or locks.read("BENCH") or scr:
-        raise RuntimeError("GPU/CPU not idle for a measurement: compilers=%s other engines=%s bench lock=%s screensaver=%s (wait-idle=%s s)" % (
-            still_builds, others, locks.read("BENCH"), scr, args.wait_idle))
+    cpu = locks.cpu_jobs()
+    if still_builds or others or locks.read("BENCH") or cpu or (scr and not args.functional):
+        raise RuntimeError("GPU/CPU not idle for a measurement: compilers=%s other engines=%s bench lock=%s cpu jobs=%s screensaver=%s (wait-idle=%s s)" % (
+            still_builds, others, locks.read("BENCH"), [j.get("purpose") for j in cpu], scr, args.wait_idle))
     lock = locks.acquire("BENCH", args.label, wait_s=0, extra={"work": args.work, "port": args.port})
     folder = OUT / (str(time.time_ns()) + "-" + re.sub(r"[^A-Za-z0-9._-]", "_", args.label))
     folder.mkdir(parents=True)
     print("Private run directory:", folder, flush=True)
     shutil.copy2(packet, folder / "inputs.json")
-    result = {"label": args.label, "phases": {}, "sessions": []}
+    # --functional: the run answers "is the behaviour correct" (per-unit metrics mapping, tool calls,
+    # mode switches, mode-safety) and never a timing question; compare_results grades it INVALID.
+    result = {"label": args.label, "functional_only": bool(args.functional), "phases": {}, "sessions": []}
     perf.write(folder / "identity.json", e000.scrub(identity))
     cmd = e000.command(app_dir, args.models.resolve(), args.port, args.server_arg)
     with (folder / "server.log").open("wb") as log:
@@ -273,6 +276,9 @@ def main():
     parser.add_argument("--settle", type=float, default=3)
     parser.add_argument("--wait-idle", type=int, default=0,
                         help="seconds to wait for other agents' builds/benchmarks and for a running screensaver before refusing")
+    parser.add_argument("--functional", action="store_true",
+                        help="functional validation only (metrics mapping, tool calls, mode switches): start despite a running screensaver; "
+                             "still refuses compilers, other engines and the BENCH lock; the result is marked functional_only")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--metrics", action=argparse.BooleanOptionalAction, default=True,
                         help="sample CPU/GPU/NPU/memory counters of the engine into metrics.csv and write load.json (default on)")

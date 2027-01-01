@@ -246,6 +246,38 @@ class Locks(unittest.TestCase):
             finally:
                 locks.DIR = saved
 
+    def test_cpu_lock_names_a_live_heavy_job_and_forgets_a_dead_one(self):
+        saved = locks.DIR
+        with tempfile.TemporaryDirectory() as tmp:
+            locks.DIR = Path(tmp)
+            try:
+                self.assertEqual(locks.cpu_jobs(), [])
+                lk = locks.acquire("CPU", "quark XINT8 half A")
+                self.assertEqual([j["purpose"] for j in locks.cpu_jobs()], ["quark XINT8 half A"])
+                self.assertTrue(locks.release(lk))
+                (locks.DIR / "CPU.lock").write_text(json.dumps({"resource": "CPU", "pid": 999999, "purpose": "gone"}), encoding="utf-8")
+                self.assertEqual(locks.cpu_jobs(), [])  # the dead holder's lock is removed, not treated as busy forever
+                self.assertFalse((locks.DIR / "CPU.lock").exists())
+            finally:
+                locks.DIR = saved
+
+
+class FunctionalOnly(unittest.TestCase):
+    """A run made during a running screensaver (--functional) answers correctness questions only."""
+
+    def test_functional_only_run_is_never_a_timing_result(self):
+        compare = load("m02_compare", "perf/m02/compare_results.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "7-F-T02-002-agent"
+            folder.mkdir()
+            (folder / "load.json").write_text(json.dumps({"contaminated": False, "hot_snapshots": []}), encoding="utf-8")
+            (folder / "result.json").write_text(json.dumps({"functional_only": False}), encoding="utf-8")
+            self.assertFalse(compare.contaminated(folder)["any"])
+            (folder / "result.json").write_text(json.dumps({"functional_only": True}), encoding="utf-8")
+            verdict = compare.contaminated(folder)
+            self.assertTrue(verdict["any"])
+            self.assertTrue(verdict["functional_only"])
+
 
 if __name__ == "__main__":
     unittest.main()

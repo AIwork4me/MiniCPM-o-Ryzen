@@ -6,10 +6,12 @@
 | --- | --- | --- |
 | `BENCH.lock` | `perf/m02/run_bench.py` | 一个冷启动引擎正在被测量。期间禁止任何编译、任何其他引擎。 |
 | `BUILD.lock` | `perf_ryzen.py build` | 一个 HIP 构建正在进行（≈10–25 分钟，-j12 占满 CPU）。 |
+| `CPU.lock` | `python perf/m02/locks.py CPU "<用途>" -- <命令>` | 一个吃满多数核心/内存但不是编译器的任务（Quark 量化、ONNX 导出、大校准）。`builders()` 看不见它，所以任何测量（含 `--functional`）都等它结束；最长等 24 h。 |
 
 规则（已写进代码，对两个代理同样生效，见 `perf/m02/locks.py`）：
 
-1. `run_bench.py` 启动引擎前检查：没有 `ninja/clang/lld` 进程、没有别人的 `llama-omni-server`、没有 `BENCH.lock`。不满足就等待 `--wait-idle <秒>`，超时则**拒绝测量**并打印持有者（不会产出一个被污染的数字）。测量期间它持有 `BENCH.lock`，结束时在 `result.json` 记录 `load_during_build`。
+1. `run_bench.py` 启动引擎前检查：没有 `ninja/clang/lld` 进程、没有别人的 `llama-omni-server`、没有 `BENCH.lock`、没有 `CPU.lock`、没有运行中的屏保（`*.scr`，如 ASUS OLED Care——用户程序，我们不停它，只等它）。不满足就等待 `--wait-idle <秒>`，超时则**拒绝测量**并打印持有者（不会产出一个被污染的数字）。测量期间它持有 `BENCH.lock`，结束时在 `result.json` 记录 `load_during_build`。
+   - `--functional`：只回答"行为是否正确"（逐单元计时映射、工具调用、模式切换），允许在屏保运行时启动（仍等编译/他人引擎/BENCH/CPU）。`result.json` 写 `functional_only: true`，`compare_results.py` 一律判 INVALID，**不得用于任何性能结论**。
 2. `perf_ryzen.py build` 先等 `BENCH.lock` 释放（最长 1 小时），再取 `BUILD.lock`，构建结束释放。
 3. 锁文件内容是一行 JSON：`agent`（环境变量 `M02_AGENT`，请各自设置，如 `zcode` / `codex`）、`purpose`、`pid`、`started`。持有者进程已消失的锁视为过期，下一个来者会清掉。
 4. Git：只暂存自己明确改过的文件；`STATUS.md` 只做追加/改写自己那几行，提交前 `git diff --cached` 复核；不 `git add -A`。

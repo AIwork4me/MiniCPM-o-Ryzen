@@ -45,7 +45,9 @@ def contaminated(folder):
     with no adapter knowledge, so anything >= 5% on any engine counts (conservative)."""
     load = pairing._json(folder / "load.json")
     if load:
-        return {"snapshots": load.get("hot_snapshots") or [], "continuous": load.get("contaminated"), "any": bool(load.get("contaminated"))}
+        return {"snapshots": load.get("hot_snapshots") or [], "continuous": load.get("contaminated"),
+                "functional_only": bool((pairing._json(folder / "result.json") or {}).get("functional_only")),
+                "any": bool(load.get("contaminated")) or bool((pairing._json(folder / "result.json") or {}).get("functional_only"))}
     ident = pairing._json(folder / "identity.json")
     result = pairing._json(folder / "result.json")
     foreign = []
