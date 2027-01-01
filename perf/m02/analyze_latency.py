@@ -112,7 +112,7 @@ def pooled_stat(sessions, metric, stat, method=QUANTILE):
     return quantile(xs, {"p50": 0.5, "p95": 0.95, "p90": 0.9, "p99": 0.99}[stat], method)
 
 
-def paired_bootstrap(base, cand, metric, resamples, seed, method=QUANTILE, stats=("mean", "p50", "p95")):
+def paired_bootstrap(base, cand, metric, resamples, seed, method=QUANTILE, stats=("mean", "p50", "p90", "p95", "p99")):
     """Candidate/base ratio for each statistic, from a bootstrap that resamples whole session pairs.
     Nothing is mixed: the P95 bound comes from resampled P95s, never from the mean's bound.
     base and cand are equal-length lists of sessions (validated by the caller), paired by index."""

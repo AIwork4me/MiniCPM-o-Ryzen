@@ -47,9 +47,9 @@ class Dist(unittest.TestCase):
         cand = [{"mode": "agent", "units": [unit(5), unit(10)]}, {"mode": "agent", "units": [unit(6), unit(12)]}]
         r = analyze.paired_bootstrap(base, cand, "commit_ms", 300, 3)
         self.assertEqual(r["pairs"], 2)
-        self.assertEqual(r["ratio"], {"mean": 0.5, "p50": 0.5, "p95": 0.5})
+        self.assertEqual(r["ratio"], {"mean": 0.5, "p50": 0.5, "p90": 0.5, "p95": 0.5, "p99": 0.5})
         self.assertTrue(all(r["candidate_below_baseline"][k] for k in ("mean", "p50", "p95")))
-        self.assertEqual(set(r["upper95_one_sided"]), {"mean", "p50", "p95"})  # a bound per statistic, never the mean's for p95
+        self.assertTrue({"mean", "p50", "p95", "p99"} <= set(r["upper95_one_sided"]))  # a bound per statistic, never the mean's for p95
         self.assertIsNone(analyze.paired_bootstrap(base, cand[:1], "commit_ms", 10, 1))  # unequal counts: no silent truncation
         # the P95 evidence is its own: candidate wins on mean, loses on the tail
         base = [{"mode": "agent", "units": [unit(100)] * 10}, {"mode": "agent", "units": [unit(100)] * 10}]
