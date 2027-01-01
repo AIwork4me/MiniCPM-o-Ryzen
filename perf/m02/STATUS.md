@@ -1,6 +1,6 @@
 # M02 · STATUS
 
-更新：2027-01-02 04:25（Phase 0 完成；G01 采纳；G04a 否决；M02.1 P0 测量体系修复：统计/账本/配对/负载监控/Mac 复算已提交，计时修复 T02 首会话 19 metrics/0 issues；**GPU 测量被 OLED Care 屏保阻断，pipeline 等待干净窗口**）。详见 [M02_P0_MEASUREMENT](../../docs/performance/M02_P0_MEASUREMENT.md)、[MAC_PARITY_AUDIT](../../docs/performance/MAC_PARITY_AUDIT.md)。并发代理协调见 [LOCKS.md](LOCKS.md)。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
+更新：2027-01-02 04:45（Phase 0 完成；G01 采纳；G04a 否决；M02.1 P0 测量体系修复：统计/账本/配对/负载监控/Mac 复算已提交，计时修复 T02 首会话 19 metrics/0 issues；**GPU 测量被 OLED Care 屏保阻断，pipeline 等待干净窗口**）。详见 [M02_P0_MEASUREMENT](../../docs/performance/M02_P0_MEASUREMENT.md)、[MAC_PARITY_AUDIT](../../docs/performance/MAC_PARITY_AUDIT.md)。并发代理协调见 [LOCKS.md](LOCKS.md)。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
 
 ## 当前环境（实测，见 [environment.json](environment.json)）
 
@@ -86,7 +86,7 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 - 提交：`4efd9cd`（Phase 0 完成、G01 采纳、NPU/OpenVINO 可用性 PASS）。工作树 `../m02-perf`；私有 `.local`（junction models/toolchain；engine 克隆 de250a94，origin 已设为 OpenBMB URL；`perf/src-m02-*` 为构建用 worktree；`m02/runs` 证据；`m02/venv-npu`、`m02/venv-ov`）。
 - **并发代理**：2027-01-02 01:50 起两个代理（Windows Codex、ZCode）在同一工作树推进 M02.1。规则与分工写在 [LOCKS.md](LOCKS.md)：`run_bench.py` 持 `BENCH.lock`，检测到编译进程/他人引擎/他人基准时拒绝测量；`perf_ryzen.py build` 等 `BENCH.lock` 释放后再取 `BUILD.lock`。Git 只暂存各自文件。
 - G04a / G01+G04a 的 run 由 ZCode 会话的链产出（`G04a-002-agent`、`G01G04a-002-agent`），Codex 会话复算并记账（`1ce7ebd`）。
-- ZCode 当前（04:25）：GPU 仍被 OLED 屏保占着（`locks.screensavers()` 非空），五条队列自动等待干净窗口（连续 20 s 无屏保才启动）：`pipeline_t`（T01b/T02/T03 + 验证矩阵 + ATTRIB-B0/G01）→ `pipeline2`（WMMA、slices2）→ `pipeline3`（D00）→ `pipeline4`（FASTSWITCH 双向）→ `pipeline5`（MACPARITY mp-math/mp-screen）。已完成（CPU）：`m02-t03-wmma`、`m02-fastswitch` 构建成功；MAC_PARITY 场景与离线 TTS 素材（`perf/m02/mac_parity.py`，音频标 `audio_approx`）；解码归因 `decode_from_logs.py`（G01 稳态 78 ms/token，每单元 预填充 626 + spoken 480 + non-spoken 274 = 1.38 s，解码合计已超预填充）；APM CPU 复测（BF16 81–89 ms，cache 500 一致）；`optrace_summary.py` 就位。Quark XINT8 量化收尾中（之后 `vpm_v05_eval.py` 上 NPU）。
+- ZCode 当前（04:45）：GPU 仍被 OLED 屏保占着，七条队列自动等待干净窗口（连续 20 s 无屏保、进程表可读）：`pipeline_t`（T01b/T02/T03 + 验证矩阵 + ATTRIB-B0/G01）→ `pipeline2`（WMMA、slices2）→ `pipeline3`（D00）→ `pipeline4`（FASTSWITCH 双向）→ `pipeline5`（MACPARITY mp-math/mp-screen）→ `pipeline6`（G01G02）→ `pipeline7`（同一二进制的解码 A/B：MMVQ vs `GGML_M02_MMVQ_OFF=1`→MMQ，交替两轮）。已构建：`m02-t03-wmma`、`m02-fastswitch`、`m02-g01-g02`（BUILD_EXIT=0）；`m02-t03-knobs` 构建中。CPU 侧新发现：解码合计 ≈754 ms/单元已是第一项（稳态 78 ms/token，Mac 14.8）；`mmvq.cu` 对 RDNA3.5 沿用 RDNA2 的 MMVQ 参数表（未调优）。Quark XINT8 第一次在 refine 阶段报 "Q/DQ 无 scale"，改为对 onnxsim 后的 FP16 模型重新量化中（完成后 `vpm_v05_eval.py`）。配对合同支持 `--variable-toggle`（同二进制按环境变量 A/B）。
 - 用户 Desktop 实例（PID 18536/59620/66332）全程未动。
 
 - 分支/提交：`perf/m02-ryzen-heterogeneous` @ 最新 PR #12 提交；工作树 `../m02-perf`；私有 `.local`（junction: models/toolchain；engine 克隆 de250a94；fixtures；m02/runs、m02/packets）。
