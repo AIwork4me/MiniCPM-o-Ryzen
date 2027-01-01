@@ -136,15 +136,16 @@ def trial(args):
     deadline = time.monotonic() + args.wait_idle
     while time.monotonic() < deadline:
         busy = locks.wait_no_builders(0) or [e for e in e000.engines() if e not in identity["engines_running"]] or (
-            [locks.read("BENCH")] if locks.read("BENCH") else [])
+            [locks.read("BENCH")] if locks.read("BENCH") else []) or locks.screensavers()
         if not busy:
             break
         time.sleep(5)
     still_builds = locks.wait_no_builders(0)
     others = [e for e in e000.engines() if e not in identity["engines_running"]]
-    if still_builds or others or locks.read("BENCH"):
-        raise RuntimeError("GPU/CPU not idle for a measurement: compilers=%s other engines=%s bench lock=%s (wait-idle=%s s)" % (
-            still_builds, others, locks.read("BENCH"), args.wait_idle))
+    scr = locks.screensavers()
+    if still_builds or others or locks.read("BENCH") or scr:
+        raise RuntimeError("GPU/CPU not idle for a measurement: compilers=%s other engines=%s bench lock=%s screensaver=%s (wait-idle=%s s)" % (
+            still_builds, others, locks.read("BENCH"), scr, args.wait_idle))
     lock = locks.acquire("BENCH", args.label, wait_s=0, extra={"work": args.work, "port": args.port})
     folder = OUT / (str(time.time_ns()) + "-" + re.sub(r"[^A-Za-z0-9._-]", "_", args.label))
     folder.mkdir(parents=True)
@@ -255,7 +256,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=600, help="per session")
     parser.add_argument("--health", type=int, default=300)
     parser.add_argument("--settle", type=float, default=3)
-    parser.add_argument("--wait-idle", type=int, default=0, help="seconds to wait for other agents' builds/benchmarks before refusing")
+    parser.add_argument("--wait-idle", type=int, default=0,
+                        help="seconds to wait for other agents' builds/benchmarks and for a running screensaver before refusing")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--metrics", action=argparse.BooleanOptionalAction, default=True,
                         help="sample CPU/GPU/NPU/memory counters of the engine into metrics.csv and write load.json (default on)")

@@ -47,18 +47,29 @@ def alive(pid):
         k32.CloseHandle(ctypes.c_void_p(h))
 
 
-def builders():
-    """pids of compiler processes anywhere on the machine (a build in progress, whoever started it)."""
+def _tasklist():
     try:
         out = sp.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace").stdout
     except (OSError, sp.TimeoutExpired):
         return []
-    pids = []
+    rows = []
     for line in out.splitlines():
         parts = [p.strip('"') for p in line.split('","')]
-        if len(parts) > 1 and parts[0].lower() in COMPILERS:
-            pids.append(int(parts[1]))
-    return sorted(pids)
+        if len(parts) > 1 and parts[1].isdigit():
+            rows.append((parts[0], int(parts[1])))
+    return rows
+
+
+def builders():
+    """pids of compiler processes anywhere on the machine (a build in progress, whoever started it)."""
+    return sorted(pid for name, pid in _tasklist() if name.lower() in COMPILERS)
+
+
+def screensavers():
+    """Running screensavers (*.scr), e.g. ASUS "OLED Care Screensaver.scr": a user program that
+    burns CPU cores and the GPU's 3D engine until the user returns. Never stopped by us; a benchmark
+    waits for it to go away and refuses to measure on top of it."""
+    return [f"{pid}:{name}" for name, pid in _tasklist() if name.lower().endswith(".scr")]
 
 
 def read(resource):

@@ -28,7 +28,10 @@ PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            "m02-g01-g04a":"m02/patches/apm-fix+g01+g04a.patch",
            # M02-T02/T03: the same sources plus the unit-metrics index fix (fc_unit_index read after
            # both decodes, PR #9 port). Every formal kernel comparison from here on carries it.
-           "m02-t02":"m02/patches/apm-fix+metrics.patch","m02-t03":"m02/patches/apm-fix+g01+metrics.patch"}
+           "m02-t02":"m02/patches/apm-fix+metrics.patch","m02-t03":"m02/patches/apm-fix+g01+metrics.patch",
+           # M02 attribution builds, never a comparison arm: metrics fix + segment device sync
+           # (OMNI_ATTRIB_SYNC=1) + MMQ dispatch/expert-histogram trace (GGML_CUDA_MMQ_TRACE=<csv>).
+           "m02-attrib-b0":"m02/patches/apm-fix+metrics+attrib.patch","m02-attrib-g01":"m02/patches/apm-fix+g01+metrics+attrib.patch"}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
 TRACE = {"trace": "op-trace.patch", "trace-eager": "op-trace.patch"}

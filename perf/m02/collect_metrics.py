@@ -9,7 +9,8 @@ gpu_3d_pct (whole adapter: compositor/browser noise), gpu_mem_dedicated_mb, gpu_
 engine_adapter (LUID the engine's engines live on), foreign_pct (every other process summed on that
 same adapter: this is the contamination that matters), other_adapter_pct (every other process summed on
 the other adapters, e.g. the NPU or a virtual display: shared-bandwidth noise only),
-busy (semicolon list pid:luid:engtype:pct above 1%, any process, NPU workloads included).
+busy (semicolon list pid:luid:engtype:pct above 1%, any process, NPU workloads included; pid 4 "System" carries the
+kernel's copy-engine work for the engine's shared memory and is kept out of the foreign sums).
 Read-only: one Get-Counter window per sample plus Get-Process CPU-time deltas; no ETW session, no debugger,
 no injected code. run_bench.py starts it for every trial so each latency number has a load profile.
 """
@@ -42,7 +43,9 @@ foreach($e in $eng){
   $pct=$e.CookedValue; if($pct -le 1){continue}
   $id=$m.Groups[1].Value; $luid=$m.Groups[2].Value; $et=$m.Groups[3].Value
   $busy+=($id+':'+$luid+':'+$et+':'+[math]::Round($pct,1))
-  if($id -ne $pid_){ if($luid -eq $adapter -and $adapter -ne ''){$foreign+=$pct} else {$other+=$pct} }
+  # pid 4 (System) shows the kernel's copy-engine work for shared GPU memory, i.e. the engine's own
+  # traffic under GGML_HIP_NO_VMM; it stays in busy but is not a foreign load.
+  if($id -ne $pid_ -and $id -ne '4'){ if($luid -eq $adapter -and $adapter -ne ''){$foreign+=$pct} else {$other+=$pct} }
 }
 $o=[ordered]@{
   cpu_total_pct=[math]::Round($cpu,2)

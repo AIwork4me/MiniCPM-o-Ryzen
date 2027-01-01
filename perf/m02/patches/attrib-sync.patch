@@ -1,0 +1,53 @@
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index 5abce0f..3043d33 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -6097,6 +6097,24 @@ static bool duplex_decode(omni_context * ctx_omni,
+                           int round_idx);
+ 
+ 
++// M02 attribution: with OMNI_ATTRIB_SYNC=1 every [prof] segment ends on a completed device, so the
++// prefill / spoken / non-spoken lines carry their own GPU time instead of leaving the queued
++// prefill kernels to be drained (and timed) by the next synchronising decode. Attribution builds
++// only; the default is untouched (no synchronisation, no cost).
++static bool omni_attrib_sync_on() {
++    static const bool on = [] {
++        const char * e = std::getenv("OMNI_ATTRIB_SYNC");
++        return e && *e && *e != '0';
++    }();
++    return on;
++}
++
++static void omni_attrib_sync(struct llama_context * llm) {
++    if (omni_attrib_sync_on() && llm) {
++        llama_synchronize(llm);
++    }
++}
++
+ static bool omni_mem_trace_on() {
+     static const bool on = [] {
+         const char * e = std::getenv("LLAMA_OMNI_MEM_TRACE");
+@@ -12862,6 +12880,7 @@ static O5FusedPrefill duplex_do_prefill_one_fused(omni_context * ctx_omni, commo
+         // the window is enforced after decode (end of the unit), like Python streaming_generate
+     }
+ 
++    omni_attrib_sync(ctx_omni->ctx_llama);
+     auto t_end = std::chrono::high_resolution_clock::now();
+     double ms = std::chrono::duration<double, std::milli>(t_end - t_begin).count();
+ #if defined(__APPLE__) && defined(__arm64__) && TARGET_OS_IPHONE
+@@ -13752,6 +13771,7 @@ static bool duplex_decode_non_spoken_o5(omni_context * ctx_omni, common_params *
+     fc_emit(ctx_omni, std::move(ev));
+     {
+         const int n_past_after_decode = ctx_omni->n_past;
++        omni_attrib_sync(ctx_omni->ctx_llama);
+         const double ns_ms = std::chrono::duration<double, std::milli>(
+             std::chrono::high_resolution_clock::now() - t_ns0).count();
+         print_with_timestamp("[prof] llm decode (fc non-spoken) n_past=%d->%d tokens=%d ms=%.1f steps=%d\n",
+@@ -14120,6 +14140,7 @@ static bool duplex_do_decode(omni_context * ctx_omni, common_params * params,
+             return fail_text_stream();
+         }
+         if (ctx_omni->fc_mode) {
++            omni_attrib_sync(ctx_omni->ctx_llama);
+             const double fc_ms = std::chrono::duration<double, std::milli>(
+                 std::chrono::high_resolution_clock::now() - t_fc_dec0).count();
+             print_with_timestamp("[prof] llm decode (fc spoken) n_past=%d->%d tokens=%d ms=%.1f\n",
