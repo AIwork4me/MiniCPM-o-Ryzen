@@ -134,11 +134,17 @@ def trial(args):
     # then refuse with the name of the holder instead of producing a skewed number.
     import locks
     deadline = time.monotonic() + args.wait_idle
+    clean_since = None
     while time.monotonic() < deadline:
         busy = locks.wait_no_builders(0) or [e for e in e000.engines() if e not in identity["engines_running"]] or (
             [locks.read("BENCH")] if locks.read("BENCH") else []) or locks.screensavers()
         if not busy:
-            break
+            # the OLED screensaver relaunches itself: only start after 20 s without it, never in a gap
+            clean_since = clean_since if clean_since is not None else time.monotonic()
+            if time.monotonic() - clean_since >= 20:
+                break
+        else:
+            clean_since = None
         time.sleep(5)
     still_builds = locks.wait_no_builders(0)
     others = [e for e in e000.engines() if e not in identity["engines_running"]]
