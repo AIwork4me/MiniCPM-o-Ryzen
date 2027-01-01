@@ -218,6 +218,15 @@ def serve(args):
     exe = HOME / ("build-"+args.backend) / "bin" / ("llama-omni-server.exe" if os.name=="nt" else "llama-omni-server")
     if not exe.is_file():
         raise RuntimeError("Build the requested engine first")
+    if args.backend=="hip" and os.name=="nt" and os.environ.get("HIP_PATH"):
+        # Windows resolves DLLs from System32 before PATH, silently swapping
+        # the driver's HIP runtime for the one this build targets. Ship the
+        # matched runtime next to the executable.
+        hip_bin = Path(os.environ["HIP_PATH"])/"bin"
+        for dll in ("amdhip64_7.dll","rocblas.dll","hipblas.dll"):
+            src, dst = hip_bin/dll, exe.parent/dll
+            if src.is_file() and not dst.exists():
+                shutil.copy2(src, dst)
     weights(args.models,args.hub,False)
     for port in (19095,8066,46300,8765):
         with socket.socket() as sock:
