@@ -62,8 +62,10 @@ internal sealed class Session : IDisposable {
         } catch(Exception ex) { Fail(ex); }
     }
 
-    internal void Audio(byte[] pcm,string jpeg) {
-        if(Video && seq%25==0 && jpeg!=null)Send(new {type="video.frame",source="screen",jpeg=jpeg});
+    // One video frame per second of audio (25 chunks of 40 ms): the cadence of the replay fixtures
+    // and the Desktop composer. source "camera" for the native camera, "screen" for the teaching card.
+    internal void Audio(byte[] pcm,string jpeg,string source) {
+        if(Video && seq%25==0 && jpeg!=null)Send(new {type="video.frame",source=source,jpeg=jpeg});
         Send(Pcm(pcm,seq++));
     }
     internal void Control(string action) { Send(new { type="control",action=action }); }

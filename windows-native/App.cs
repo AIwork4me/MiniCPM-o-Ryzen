@@ -17,7 +17,15 @@ namespace RyzenVoice {
 internal sealed class App : Form {
     static readonly Color Ink=Color.FromArgb(21,46,46), Accent=Color.FromArgb(0,104,89),
         Paper=Color.FromArgb(243,246,244), Quiet=Color.FromArgb(72,94,96), Mist=Color.FromArgb(226,240,234);
-    readonly ComboBox input=new ComboBox(),output=new ComboBox(),mode=new ComboBox();
+    readonly ComboBox input=new ComboBox(),output=new ComboBox(),mode=new ComboBox(),
+        camera=new ComboBox(),format=new ComboBox(),profile=new ComboBox();
+    readonly PictureBox preview=new PictureBox();
+    readonly CheckBox useCamera=new CheckBox();
+    readonly Button camToggle=new Button(),camFormats=new Button();
+    readonly Label camStatus=new Label();
+    Camera cam;
+    bool previewOn;
+    long lastPreview;
     readonly Label server=new Label(),status=new Label(),receipt=new Label(),audioStatus=new Label(),
         loss=new Label(),card=new Label();
     readonly RichTextBox log=new RichTextBox();
@@ -33,7 +41,7 @@ internal sealed class App : Form {
     Process host;
     Session session;
     Wave mic,speaker;
-    long testingUntil,toneUntil,nextSilence,waitUntil,lastFrame,lastVoice;
+    long testingUntil,toneUntil,nextSilence,waitUntil,lastFrame,lastVoice,lastVideo;
     bool available,ready,muted,paused,stopping,quitting,canClose,polling;
     int seconds=30,turn=-1,ignoreThrough=-1,transcriptTurn=-1;
     string jpeg,previousRole="",hostError="";
@@ -59,7 +67,8 @@ internal sealed class App : Form {
                     window.Show();
                     Application.DoEvents();
                     if(!window.Visible || !window.test.Enabled || window.call.Enabled || window.host!=null ||
-                       window.mic!=null || window.speaker!=null || window.session!=null || !window.mode.Enabled || window.mode.Items.Count!=2)
+                       window.mic!=null || window.speaker!=null || window.session!=null || !window.mode.Enabled || window.mode.Items.Count!=2 ||
+                       window.cam!=null || !window.camera.Enabled || window.useCamera.Checked || window.profile.SelectedIndex!=0)
                         throw new Exception("Invalid initial state");
                 }
                 return 0;
@@ -90,6 +99,27 @@ internal sealed class App : Form {
             throw new Exception("frame");
         if(CardJpeg(30)==CardJpeg(20))throw new Exception("cards");
         if(!new Uri(Session.Endpoint).IsLoopback)throw new Exception("host");
+        var devices=Camera.List();
+        if(devices.Count==0 || !devices[devices.Count-1].Synthetic)throw new Exception("camera list");
+        // The synthetic source never opens hardware: it exercises JPEG encode and, with the raw
+        // flag, the NV12 / YUY2 converters end to end.
+        using(var cam=new Camera(devices[devices.Count-1],60,true)){
+            CameraFrame f=null;
+            for(int i=0;i<50 && (f=cam.Latest(100000))==null;i++)Thread.Sleep(20);
+            if(f==null || f.Width!=640 || f.Height!=480)throw new Exception("camera frame");
+            using(var img=Image.FromStream(new MemoryStream(Convert.FromBase64String(f.Jpeg))))
+                if(img.Width!=640 || img.Height!=480)throw new Exception("camera jpeg size");
+        }
+        bool pass;
+        Camera.FromJpeg(Convert.FromBase64String(Camera.EncodeRgb(new byte[640*480*3])),out pass);
+        if(!pass)throw new Exception("passthrough");
+        using(var bmp=new Bitmap(320,240))
+        using(var g=Graphics.FromImage(bmp))
+        using(var ms=new MemoryStream()){
+            g.Clear(Color.Red);bmp.Save(ms,ImageFormat.Jpeg);
+            using(var img=Image.FromStream(new MemoryStream(Convert.FromBase64String(Camera.FromJpeg(ms.ToArray(),out pass)))))
+                if(pass || img.Width!=640 || img.Height!=480)throw new Exception("resize");
+        }
     }
 
     static Font Face(float size,bool bold=false) {
@@ -114,14 +144,14 @@ internal sealed class App : Form {
         SuspendLayout();
         Text="CPM-o 本地对话  ·  Ryzen"; Font=Face(10);BackColor=Paper;
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
-        ClientSize=new Size(956,684);AutoScroll=true;StartPosition=FormStartPosition.CenterScreen;
+        ClientSize=new Size(956,1010);AutoScroll=true;StartPosition=FormStartPosition.CenterScreen;
         var top=new Label();Add(this,top,26,12,375,42,"CPM-o   /   本地对话");top.Font=Face(19,true);
         Caption(this,28,54,500,"MiniCPM-o 5.5     ·     Desktop Core     ·     Windows 音频");
         Add(this,server,505,21,315,38,"等待本地服务");server.TextAlign=ContentAlignment.MiddleRight;
         server.ForeColor=Accent;Add(this,retry,836,24,94,34,"重新连接");
         var left=new Panel{BackColor=Color.White};
         var right=new Panel{BackColor=Color.White};
-        Add(this,left,24,92,336,520,""); Add(this,right,376,92,556,520,"");
+        Add(this,left,24,92,336,850,""); Add(this,right,376,92,556,850,"");
         var device=Caption(left,18,14,140,"声音设备");device.Font=Face(13,true);
         Add(left,refresh,222,10,96,32,"刷新设备");
         Caption(left,18,51,155,"麦克风");
@@ -142,19 +172,36 @@ internal sealed class App : Form {
         mode.DropDownStyle=ComboBoxStyle.DropDownList;
         mode.Items.AddRange(new object[]{"视频智能体 · 工具调用","普通视频对话 · 无工具"});mode.SelectedIndex=0;
         Add(left,mode,18,482,300,30,"");
+        var camTitle=Caption(left,18,522,300,"摄像头（只在你点击后才打开设备）");camTitle.Font=Face(13,true);
+        camera.DropDownStyle=ComboBoxStyle.DropDownList;
+        Add(left,camera,18,552,300,30,"");
+        format.DropDownStyle=ComboBoxStyle.DropDownList;
+        Add(left,format,18,588,300,30,"");
+        Add(left,camToggle,18,626,144,36,"预览摄像头");
+        Add(left,camFormats,174,626,144,36,"读取设备格式");
+        var camPrivacy=new Button();Add(left,camPrivacy,18,670,300,32,"摄像头权限（Windows 设置）");
+        Add(left,useCamera,18,710,300,34,"通话中发送摄像头画面（每秒 1 帧）");
+        preview.BorderStyle=BorderStyle.FixedSingle;preview.SizeMode=PictureBoxSizeMode.Zoom;preview.BackColor=Color.FromArgb(28,36,44);
+        Add(left,preview,18,750,300,225,"");preview.TabStop=false;
+        Add(left,camStatus,18,980,300,60,"未打开摄像头");camStatus.ForeColor=Quiet;
+        Caption(left,18,1046,300,"性能配置（仅开放已验证项）");
+        profile.DropDownStyle=ComboBoxStyle.DropDownList;
+        profile.Items.AddRange(new object[]{"Stable · 已验证（B0 引擎）","GPU Optimized · 未开放","Hybrid · 未开放","Auto · 未开放"});
+        profile.SelectedIndex=0;
+        Add(left,profile,18,1072,300,30,"");
         Add(right,status,20,10,516,46,"可以先测试麦克风，再开始对话。");
         status.Font=Face(10,true);status.ForeColor=Accent;
-        Add(right,log,20,62,516,222,"");log.ReadOnly=true;log.DetectUrls=false;
+        Add(right,log,20,62,516,300,"");log.ReadOnly=true;log.DetectUrls=false;
         log.BorderStyle=BorderStyle.None;log.BackColor=Paper;log.Font=Face(11);
         log.Text="  试着说「你好，能听见我吗？」\n\n  本地录音测试不会发送声音。\n  使用耳机可减少扬声器回声。\n\n  开始通话后，Desktop 可能在本机保存语音和转写。";
-        Add(right,receipt,20,291,516,40,"工具结果会显示在这里");receipt.ForeColor=Quiet;
-        Add(right,text,20,340,425,32,"");text.MaxLength=2000;
-        Add(right,send,455,337,81,34,"发送");
-        Add(right,call,20,391,208,54,"开始通话");Primary(call);
-        Add(right,mute,240,391,142,54,"静音");Add(right,interrupt,394,391,142,54,"打断回答");
-        Add(right,loss,20,456,516,27,"等待 Desktop 数据");loss.ForeColor=Quiet;
-        Caption(this,28,626,899,"只有点击测试或开始通话才会使用麦克风。静音和挂断都会释放输入设备。");
-        Caption(this,28,652,899,"社区原生客户端   /   AIwork4me     ·     本机连接 127.0.0.1     ·     关闭窗口会停止由本窗口启动的服务。");
+        Add(right,receipt,20,370,516,40,"工具结果会显示在这里");receipt.ForeColor=Quiet;
+        Add(right,text,20,419,425,32,"");text.MaxLength=2000;
+        Add(right,send,455,416,81,34,"发送");
+        Add(right,call,20,470,208,54,"开始通话");Primary(call);
+        Add(right,mute,240,470,142,54,"静音");Add(right,interrupt,394,470,142,54,"打断回答");
+        Add(right,loss,20,536,516,27,"等待 Desktop 数据");loss.ForeColor=Quiet;
+        Caption(this,28,952,899,"只有点击测试或开始通话才会使用麦克风。静音和挂断都会释放输入设备。");
+        Caption(this,28,978,899,"社区原生客户端   /   AIwork4me     ·     本机连接 127.0.0.1     ·     关闭窗口会停止由本窗口启动的服务。");
         Action<Button,Action> bind=(b,fn)=>b.Click+=(s,e)=>Guard(fn);
         bind(refresh,RefreshDevices);bind(test,TestInput);bind(tone,TestOutput);
         bind(privacy,()=>Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone"){UseShellExecute=true}));
@@ -167,7 +214,11 @@ internal sealed class App : Form {
             seconds=seconds==30?20:30; jpeg=CardJpeg(seconds);
             card.Text="优化前 60 秒　   优化后 "+seconds+" 秒";
         });
-        useCard.CheckedChanged+=(s,e)=>Buttons();
+        useCard.CheckedChanged+=(s,e)=>{if(useCard.Checked && useCamera.Checked)useCamera.Checked=false;Buttons();};
+        useCamera.CheckedChanged+=(s,e)=>{if(useCamera.Checked && useCard.Checked)useCard.Checked=false;Buttons();};
+        bind(camToggle,ToggleCamera);bind(camFormats,RefreshFormats);
+        camPrivacy.Click+=(s,e)=>Guard(()=>Process.Start(new ProcessStartInfo("ms-settings:privacy-webcam"){UseShellExecute=true}));
+        camera.SelectedIndexChanged+=(s,e)=>{format.Items.Clear();};
         pump.Tick+=(s,e)=>Guard(TickAudio);
         poll.Tick+=(s,e)=>RefreshReport();
         if(!windowTest)Shown+=(s,e)=>{Guard(RefreshDevices);pump.Start();poll.Start();Guard(Launch);};
@@ -191,11 +242,52 @@ internal sealed class App : Form {
         mute.Enabled=interrupt.Enabled=send.Enabled=text.Enabled=ready && session!=null && !stopping;
         mute.Text=muted?"取消静音":"静音";
         useCard.Enabled=mode.Enabled=idle;flip.Enabled=useCard.Checked && !stopping;
+        camera.Enabled=camFormats.Enabled=useCamera.Enabled=profile.Enabled=idle && !Testing;
+        camToggle.Text=cam!=null?"停止预览":"预览摄像头";
+        camToggle.Enabled=!Testing && (cam!=null || idle);
         retry.Enabled=host==null && idle;
     }
 
+    void RefreshCameras(){
+        var selected=camera.SelectedIndex;
+        var devices=Camera.List();
+        camera.DataSource=devices;
+        if(selected>=0 && selected<devices.Count)camera.SelectedIndex=selected;
+        else if(devices.Count>1)camera.SelectedIndex=0;
+        format.Items.Clear();
+        camStatus.Text=cam==null?"未打开摄像头":"预览中 · "+cam.Format+" · "+cam.Frames+" 帧";
+    }
+    void ToggleCamera(){
+        if(cam!=null){ReleaseCamera();status.Text="摄像头已关闭。";Buttons();return;}
+        if(!PreviewCamera())return;
+        status.Text="摄像头预览中。勾选“通话中发送摄像头画面”后开始通话，每秒发送 1 帧。";Buttons();
+    }
+    bool PreviewCamera(){
+        var device=camera.SelectedItem as CameraDevice;
+        if(device==null){status.Text="请先选择摄像头。";return false;}
+        try{
+            cam=new Camera(device,30,device.Synthetic && (ModifierKeys&Keys.Shift)!=0);
+            previewOn=true;lastPreview=0;
+            camStatus.Text="预览中 · "+cam.Format;
+            return true;
+        }catch(Exception ex){cam=null;camStatus.Text=ex.Message;status.Text="无法打开摄像头："+ex.Message;return false;}
+    }
+    void RefreshFormats(){
+        var device=camera.SelectedItem as CameraDevice;
+        if(device==null)return;
+        if(cam!=null)ReleaseCamera();
+        format.Items.Clear();
+        foreach(var f in Camera.Formats(device))format.Items.Add(f);
+        camStatus.Text=format.Items.Count==0?"未读到格式（设备被占用或不支持 MJPG/NV12/YUY2/RGB32）":"已读取 "+format.Items.Count+" 种格式；默认自动选择 640x480 MJPG";
+    }
+    void ReleaseCamera(){
+        if(cam!=null){var c=cam;cam=null;previewOn=false;try{c.Dispose();}catch{}}
+        if(preview.Image!=null){preview.Image.Dispose();preview.Image=null;}
+        camStatus.Text="未打开摄像头";
+    }
     void RefreshDevices(){
         input.DataSource=Wave.Devices(true);output.DataSource=Wave.Devices(false);
+        RefreshCameras();
         status.Text=input.Items.Count>1?"请选择输入设备，先测试说话时的电平。":"未找到麦克风，请接入后刷新。";
     }
     uint Selected(ComboBox list){
@@ -233,6 +325,16 @@ internal sealed class App : Form {
     }
     void TickAudio(){
         if(speaker!=null)speaker.Drain();
+        if(cam!=null){
+            if(cam.Error!=null){string e=cam.Error;ReleaseCamera();status.Text=e;Buttons();}
+            else if(Now-lastPreview>=100){
+                lastPreview=Now;
+                var f=cam.Latest(previewOn?1500:100000);
+                if(f!=null)try{using(var ms=new MemoryStream(Convert.FromBase64String(f.Jpeg))){using(var img=Image.FromStream(ms)){var old=preview.Image;preview.Image=new Bitmap(img);if(old!=null)old.Dispose();}}}
+                    catch{}
+                camStatus.Text=(previewOn?"预览中 · ":"采集中 · ")+cam.Format+" · "+cam.Frames+" 帧"+(cam.Dropped>0?" · 丢 "+cam.Dropped:"");
+            }
+        }
         if(toneUntil!=0 && Now>=toneUntil){ReleaseAudio();Buttons();}
         if(Testing && Now>=testingUntil){TestInput();return;}
         if(session!=null && !ready && Now>waitUntil){Hangup("模型准备超时，请重连。");return;}
@@ -242,7 +344,7 @@ internal sealed class App : Form {
                 lastFrame=Now;
                 meter.Value=Wave.Level(chunk);
                 if(meter.Value>10)lastVoice=Now;
-                if(!Testing && ready && !muted && !paused && session!=null)session.Audio(chunk,jpeg);
+                if(!Testing && ready && !muted && !paused && session!=null)session.Audio(chunk,VideoFrame(),cam!=null?"camera":"screen");
                 if(mic==null)break;
             }
             if(Now-lastFrame>3000)throw new IOException("未收到麦克风数据，请检查设备和权限后重试。");
@@ -251,7 +353,7 @@ internal sealed class App : Form {
             else if(mic!=null && lastVoice!=0)audioStatus.Text="已收到采音信号";
         }else if(ready && muted && !paused && session!=null){
             for(int n=0;n<10 && Now>=nextSilence;n++){
-                session.Audio(new byte[Wave.Chunk],jpeg);nextSilence+=40;
+                session.Audio(new byte[Wave.Chunk],VideoFrame(),cam!=null?"camera":"screen");nextSilence+=40;
                 if(session==null)break;
             }
         }
@@ -271,14 +373,23 @@ internal sealed class App : Form {
         }
     }
 
+    // The JPEG for the next second: the newest camera frame (at most 1.5 s old) when the camera is
+    // running, else the teaching card. Called once per audio chunk; Session sends it once per second.
+    string VideoFrame(){
+        if(cam==null)return jpeg;
+        var f=cam.Latest(1500);
+        if(f!=null)lastVideo=Now;
+        return f!=null?f.Jpeg:null;
+    }
     void Dial(){
         if(!available || Testing || stopping)return;
         jpeg=useCard.Checked?CardJpeg(seconds):null;
+        if(useCamera.Checked && cam==null && !PreviewCamera()){status.Text="无法打开摄像头：请取消“通话中发送摄像头画面”或换一个设备。";Buttons();return;}
         ready=paused=muted=false;turn=ignoreThrough=transcriptTurn=-1;
         previousRole="";log.Clear();text.Clear();
         status.Text="模型准备中，请等候就绪后再说话。";waitUntil=Now+300000;
         // 0 = Video Agent (tools, current behaviour), 1 = Video Chat (plain duplex, no tools).
-        session=new Session(useCard.Checked,mode.SelectedIndex!=1,Frame,Hangup);
+        session=new Session(useCard.Checked || cam!=null,mode.SelectedIndex!=1,Frame,Hangup);
         Buttons();session.Connect();
     }
     void ToggleMute(){
@@ -361,6 +472,7 @@ internal sealed class App : Form {
         stopping=true;ready=false;
         var old=session;session=null;
         ReleaseAudio();status.Text=reason;Buttons();
+        if(cam!=null && !previewOn)ReleaseCamera();
         try {await old.End();}
         catch(Exception ex){status.Text="连接已关闭。"+ex.Message;}
         finally {stopping=false;muted=false;Buttons();}
@@ -442,7 +554,7 @@ internal sealed class App : Form {
         if(quitting)return;
         quitting=true;pump.Stop();poll.Stop();
         if(session!=null)Hangup("正在结束会话…");
-        ReleaseAudio();Buttons();
+        ReleaseAudio();ReleaseCamera();Buttons();
         for(int i=0;i<100 && stopping;i++)await Task.Delay(20);
         if(host!=null){
             try{host.StandardInput.Close();}catch(IOException){}catch(InvalidOperationException){}
