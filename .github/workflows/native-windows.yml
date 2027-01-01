@@ -1,0 +1,40 @@
+name: Build the Windows voice client
+on:
+  push:
+    branches: [desktop/windows-native]
+    paths:
+      - 'windows-native/**'
+      - '.github/workflows/native-windows.yml'
+  pull_request:
+    branches: [desktop/first-conversation]
+    paths: ['windows-native/**']
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python -m unittest discover -s tests -p test_native_host.py -v
+      - name: Compile x64 and self-test without opening audio devices
+        shell: cmd
+        run: call windows-native\build.cmd
+      - name: Verify native window without launching Desktop or requesting audio
+        shell: pwsh
+        run: |
+          $p = Start-Process .\windows-native\CPMoRyzen.exe -ArgumentList '--window-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Window self-test failed' }
+          Get-FileHash .\windows-native\CPMoRyzen.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CPMoRyzen-windows-x64
+          path: |
+            windows-native/CPMoRyzen.exe
+            windows-native/host.py
+            windows-native/README.md
+          if-no-files-found: error
+          retention-days: 7
