@@ -21,3 +21,11 @@
 - **Codex**：Phase 2 GPU kernel 候选（G02 / G04b / G03 微基准）及其构建与测量。
 
 手工检查：`python -c "import sys; sys.path.insert(0,'perf/m02'); import locks; print(locks.holders(), locks.builders())"`。
+
+## 磁盘（2027-01-02 05:00 起）
+
+C: 盘几乎满（空闲在 0.2–6 GB 波动；系统托管的 pagefile 会随提交内存增长并占用磁盘）。规则：
+
+- 构建成功（`BUILD_EXIT=0`）后立刻删掉该构建树的 `CMakeFiles/` 与 `*.lib/*.obj/*.exp`（约 2 GB/树），只留 `bin/`、`CMakeCache.txt`、`compile_commands.json`、`studio-*.json`、`build.ninja`。
+- 大型 ONNX/权重的临时导出用完即删；同一模型只保留一份。
+- 启动构建或量化前先看 `Get-PSDrive C`，空闲 < 5 GB 不要启动。
