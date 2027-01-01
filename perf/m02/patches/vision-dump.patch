@@ -1,8 +1,8 @@
 diff --git a/tools/omni/vision.cpp b/tools/omni/vision.cpp
-index 8cd51f7..8e5e5b4 100644
+index 8cd51f7..94bdbbe 100644
 --- a/tools/omni/vision.cpp
 +++ b/tools/omni/vision.cpp
-@@ -4235,6 +4235,44 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+@@ -4235,6 +4235,42 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
          return false;
      }
      ggml_backend_tensor_get(embeddings, out, 0, (size_t) expected * sizeof(float));
@@ -11,36 +11,34 @@ index 8cd51f7..8e5e5b4 100644
 +    // the packed pixels, the position indices and the embeddings of real frames, for the
 +    // GGUF -> PyTorch -> ONNX -> NPU equivalence checks (V00). Reads device memory synchronously;
 +    // never take a performance number from a process with the dump enabled.
-+    if (const char * dump_dir = std::getenv("OMNI_VISION_DUMP_DIR")) {
-+        static int dump_left = std::getenv("OMNI_VISION_DUMP_MAX") ? std::atoi(std::getenv("OMNI_VISION_DUMP_MAX")) : 2;
-+        if (dump_left > 0) {
-+            dump_left--;
-+            static int dump_seq = 0;
-+            const int seq = dump_seq++;
-+            auto dump = [&](ggml_tensor * t, const char * tag) {
++    if (const char * m02_dump_dir = std::getenv("OMNI_VISION_DUMP_DIR")) {
++        static int m02_dump_left = std::getenv("OMNI_VISION_DUMP_MAX") ? std::atoi(std::getenv("OMNI_VISION_DUMP_MAX")) : 2;
++        if (m02_dump_left > 0) {
++            m02_dump_left--;
++            static int m02_dump_seq = 0;
++            const int seq = m02_dump_seq++;
++            auto m02_dump = [&](ggml_tensor * t, const char * tag) {
 +                if (!t) {
 +                    return;
 +                }
 +                std::vector<uint8_t> data(ggml_nbytes(t));
 +                ggml_backend_tensor_get(t, data.data(), 0, ggml_nbytes(t));
-+                const std::string base = std::string(dump_dir) + "/packed" + std::to_string(seq) + "_" + tag;
++                const std::string base = std::string(m02_dump_dir) + "/packed" + std::to_string(seq) + "_" + tag;
 +                if (FILE * fp = std::fopen((base + ".bin").c_str(), "wb")) {
 +                    std::fwrite(data.data(), 1, data.size(), fp);
 +                    std::fclose(fp);
 +                }
 +                if (FILE * fp = std::fopen((base + ".meta").c_str(), "w")) {
-+                    std::fprintf(fp, "%s %d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "
-+", t->name, (int) t->type,
++                    std::fprintf(fp, "%s %d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", t->name, (int) t->type,
 +                                 t->ne[0], t->ne[1], t->ne[2], t->ne[3]);
 +                    std::fclose(fp);
 +                }
 +            };
-+            dump(inp_raw, "inp_raw");
-+            dump(vision_find_input(gf, "positions"), "positions");
-+            dump(embeddings, "embeddings");
-+            fprintf(stderr, "[m02-dump] vision packed%d: inp_raw %lld elems, embeddings %lld elems -> %s
-+",
-+                    seq, (long long) ggml_nelements(inp_raw), (long long) ggml_nelements(embeddings), dump_dir);
++            m02_dump(inp_raw, "inp_raw");
++            m02_dump(vision_find_input(gf, "positions"), "positions");
++            m02_dump(embeddings, "embeddings");
++            fprintf(stderr, "[m02-dump] vision packed%d: inp_raw %lld elems, embeddings %lld elems\n",
++                    seq, (long long) ggml_nelements(inp_raw), (long long) ggml_nelements(embeddings));
 +            fflush(stderr);
 +        }
 +    }

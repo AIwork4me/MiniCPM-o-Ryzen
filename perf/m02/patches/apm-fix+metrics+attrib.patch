@@ -114,10 +114,10 @@ index 5abce0f..3043d33 100644
                  std::chrono::high_resolution_clock::now() - t_fc_dec0).count();
              print_with_timestamp("[prof] llm decode (fc spoken) n_past=%d->%d tokens=%d ms=%.1f\n",
 diff --git a/tools/omni/vision.cpp b/tools/omni/vision.cpp
-index 8cd51f7..8e5e5b4 100644
+index 8cd51f7..94bdbbe 100644
 --- a/tools/omni/vision.cpp
 +++ b/tools/omni/vision.cpp
-@@ -4235,6 +4235,44 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+@@ -4235,6 +4235,42 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
          return false;
      }
      ggml_backend_tensor_get(embeddings, out, 0, (size_t) expected * sizeof(float));
@@ -126,36 +126,34 @@ index 8cd51f7..8e5e5b4 100644
 +    // the packed pixels, the position indices and the embeddings of real frames, for the
 +    // GGUF -> PyTorch -> ONNX -> NPU equivalence checks (V00). Reads device memory synchronously;
 +    // never take a performance number from a process with the dump enabled.
-+    if (const char * dump_dir = std::getenv("OMNI_VISION_DUMP_DIR")) {
-+        static int dump_left = std::getenv("OMNI_VISION_DUMP_MAX") ? std::atoi(std::getenv("OMNI_VISION_DUMP_MAX")) : 2;
-+        if (dump_left > 0) {
-+            dump_left--;
-+            static int dump_seq = 0;
-+            const int seq = dump_seq++;
-+            auto dump = [&](ggml_tensor * t, const char * tag) {
++    if (const char * m02_dump_dir = std::getenv("OMNI_VISION_DUMP_DIR")) {
++        static int m02_dump_left = std::getenv("OMNI_VISION_DUMP_MAX") ? std::atoi(std::getenv("OMNI_VISION_DUMP_MAX")) : 2;
++        if (m02_dump_left > 0) {
++            m02_dump_left--;
++            static int m02_dump_seq = 0;
++            const int seq = m02_dump_seq++;
++            auto m02_dump = [&](ggml_tensor * t, const char * tag) {
 +                if (!t) {
 +                    return;
 +                }
 +                std::vector<uint8_t> data(ggml_nbytes(t));
 +                ggml_backend_tensor_get(t, data.data(), 0, ggml_nbytes(t));
-+                const std::string base = std::string(dump_dir) + "/packed" + std::to_string(seq) + "_" + tag;
++                const std::string base = std::string(m02_dump_dir) + "/packed" + std::to_string(seq) + "_" + tag;
 +                if (FILE * fp = std::fopen((base + ".bin").c_str(), "wb")) {
 +                    std::fwrite(data.data(), 1, data.size(), fp);
 +                    std::fclose(fp);
 +                }
 +                if (FILE * fp = std::fopen((base + ".meta").c_str(), "w")) {
-+                    std::fprintf(fp, "%s %d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "
-+", t->name, (int) t->type,
++                    std::fprintf(fp, "%s %d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", t->name, (int) t->type,
 +                                 t->ne[0], t->ne[1], t->ne[2], t->ne[3]);
 +                    std::fclose(fp);
 +                }
 +            };
-+            dump(inp_raw, "inp_raw");
-+            dump(vision_find_input(gf, "positions"), "positions");
-+            dump(embeddings, "embeddings");
-+            fprintf(stderr, "[m02-dump] vision packed%d: inp_raw %lld elems, embeddings %lld elems -> %s
-+",
-+                    seq, (long long) ggml_nelements(inp_raw), (long long) ggml_nelements(embeddings), dump_dir);
++            m02_dump(inp_raw, "inp_raw");
++            m02_dump(vision_find_input(gf, "positions"), "positions");
++            m02_dump(embeddings, "embeddings");
++            fprintf(stderr, "[m02-dump] vision packed%d: inp_raw %lld elems, embeddings %lld elems\n",
++                    seq, (long long) ggml_nelements(inp_raw), (long long) ggml_nelements(embeddings));
 +            fflush(stderr);
 +        }
 +    }
@@ -163,10 +161,10 @@ index 8cd51f7..8e5e5b4 100644
  }
  
 diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
-index e1dfec5..50c1198 100644
+index 393a189..dc22fdb 100644
 --- a/ggml/src/ggml-cuda/mmq.cuh
 +++ b/ggml/src/ggml-cuda/mmq.cuh
-@@ -4053,6 +4053,88 @@ static void launch_mul_mat_q(ggml_backend_cuda_context & ctx, const mmq_args & a
+@@ -4053,6 +4053,90 @@ static void launch_mul_mat_q(ggml_backend_cuda_context & ctx, const mmq_args & a
      }
  }
  
@@ -177,6 +175,7 @@ index e1dfec5..50c1198 100644
 +// GGML_CUDA_DISABLE_GRAPHS=1 and never take a performance number from a traced process.
 +#include <algorithm>
 +#include <cstdio>
++#include <cstdlib>
 +#include <vector>
 +
 +static bool mmq_trace_wanted() {
@@ -193,10 +192,9 @@ index e1dfec5..50c1198 100644
 +        FILE * out = fopen(p, "a");
 +        if (out) {
 +            fprintf(out, "type,cc,wmma,mfma,nrows_x,ncols_x,ncols_dst,ncols_y,nrows_dst,nchannels_x,nchannels_y,nsamples_x,nsamples_y,"
-+                         "ncols_max,ncols_per_expert,ncols_to_tile,mmq_x_max,mmq_x_best,mmq_y,nwarps,warp_size,granularity,nbytes_shared,"
++                         "ncols_max,ncols_per_expert,g01_tile_target,mmq_x_max,mmq_x_best,mmq_y,nwarps,warp_size,granularity,nbytes_shared,"
 +                         "nty,ntx,ntzw,blocks_total,use_stream_k,expert_bounds,experts_nonempty,tokens_min,tokens_med,tokens_max,"
-+                         "tiles_hit_sum,blocks_nonempty
-+");
++                         "tiles_hit_sum,blocks_nonempty\n");
 +            fflush(out);
 +        }
 +        return out;
@@ -206,7 +204,7 @@ index e1dfec5..50c1198 100644
 +
 +template <ggml_type type>
 +static void mmq_trace_record(const mmq_args & args, const int cc, const int warp_size, const int nwarps,
-+                             const int mmq_y, const int mmq_x_max, const int mmq_x_best, const int64_t ncols_to_tile, const bool use_stream_k) {
++                             const int mmq_y, const int mmq_x_max, const int mmq_x_best, const bool use_stream_k) {
 +    FILE * out = mmq_trace_file();
 +    if (!out) {
 +        return;
@@ -240,14 +238,16 @@ index e1dfec5..50c1198 100644
 +        }
 +    }
 +    const int64_t ncols_per_expert = args.nchannels_y > 0 ? (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y : 0;
-+    fprintf(out, "%s,%d,%d,%d,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%d,%d,%d,%d,%d,%d,%zu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d
-+",
++    // what G01 (AMD PR 39) would tile over on RDNA3.5; equals ncols_max when the build has no G01
++    const int64_t g01_tile_target = (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc))
++        ? (2 * ncols_per_expert < args.ncols_max ? 2 * ncols_per_expert : args.ncols_max) : args.ncols_max;
++    fprintf(out, "%s,%d,%d,%d,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%d,%d,%d,%d,%d,%d,%zu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
 +            ggml_type_name(type), cc, (int) amd_wmma_available(cc), (int) amd_mfma_available(cc),
 +            (long long) args.nrows_x, (long long) args.ncols_x, (long long) args.ncols_dst, (long long) args.ncols_y, (long long) args.nrows_dst,
 +            (long long) args.nchannels_x, (long long) args.nchannels_y, (long long) args.nsamples_x, (long long) args.nsamples_y,
-+            (long long) args.ncols_max, (long long) ncols_per_expert, (long long) ncols_to_tile, mmq_x_max, mmq_x_best, mmq_y, nwarps, warp_size,
++            (long long) args.ncols_max, (long long) ncols_per_expert, (long long) g01_tile_target, mmq_x_max, mmq_x_best, mmq_y, nwarps, warp_size,
 +            mmq_get_granularity_host(mmq_x_best, cc),
-+            (int) mmq_get_nbytes_shared<type>(mmq_x_best, mmq_y, cc, warp_size, nwarps),
++            (size_t) mmq_get_nbytes_shared<type>(mmq_x_best, mmq_y, cc, warp_size, nwarps),
 +            nty, ntx, ntzw, nty * ntx * ntzw, (int) use_stream_k, args.expert_bounds != nullptr, experts_nonempty, tokens_min, tokens_med, tokens_max,
 +            tiles_hit_sum, nty * tiles_hit_sum);
 +    fflush(out);
@@ -255,12 +255,12 @@ index e1dfec5..50c1198 100644
  template <ggml_type type>
  void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream) {
      const int    id     = ggml_cuda_get_device();
-@@ -4095,6 +4177,10 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+@@ -4082,6 +4166,10 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
          }
      }
  
 +    if (mmq_trace_wanted()) {
-+        mmq_trace_record<type>(args, cc, warp_size, nwarps, mmq_y, mmq_x_max, mmq_x_best, ncols_to_tile, use_stream_k);
++        mmq_trace_record<type>(args, cc, warp_size, nwarps, mmq_y, mmq_x_max, mmq_x_best, args.use_stream_k);
 +    }
 +
      switch (mmq_x_best) {
