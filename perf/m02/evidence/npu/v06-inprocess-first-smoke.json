@@ -1,0 +1,17 @@
+{
+ "stage": "V06 - the exported ONNX vision tower inside the engine process (functional smoke, not a benchmark)",
+ "engine": "m02-t03-ort (T03 + ENABLE_ORT_VISION), ONNX Runtime 1.23.3 CPU provider, FP16 ONNX of the 36x28 tower",
+ "geometry_finding": "the engine's packed O5 path resizes a 640x480 frame to a 504x392 overview = 36x28 patches (1008 tokens -> 63 output tokens); the CoreML exporter's fixed 448x448 / 1024 / 64 export never matches it, so the tower was re-implemented for rectangular grids (perf/m02/npu/vpm_tower.py, bit-exact vs the exporter on the shared square geometry)",
+ "run": {
+  "units": 10,
+  "committed": 10,
+  "metrics": 10,
+  "tools": 1,
+  "valid": 1,
+  "fallbacks": 0,
+  "ort_log": "vision_packed_encode: packed encode through ONNX Runtime: chunks=1 tokens_out=63 ms=2352 (first 3 encodes logged)",
+  "load": "[prof] encoder ORT: loaded vpm_o5_vit_f16_1008x63.onnx (cpu) in 6.1 s: 1008 patches -> 63 tokens x 2048"
+ },
+ "reading": "integration works end to end: the LLM consumed the ONNX embeddings and completed the session with valid tool receipts; the CPU FP16 tower costs ~2.4 s per frame (not a performance arm). Equivalence with the ggml graph (cosine / relative L2) is measured next with OMNI_VISION_ORT_COMPARE=1.",
+ "host": "ASUS OLED screensaver running; no timing from this run is used anywhere"
+}
