@@ -217,9 +217,26 @@ def thread_name(tid):
     return name
 
 
+class PMC(ctypes.Structure):
+    _fields_ = [("cb", W.DWORD), ("page_faults", W.DWORD), ("peak_wss", ctypes.c_size_t), ("wss", ctypes.c_size_t),
+                ("peak_paged", ctypes.c_size_t), ("paged", ctypes.c_size_t), ("peak_nonpaged", ctypes.c_size_t),
+                ("nonpaged", ctypes.c_size_t), ("pagefile", ctypes.c_size_t), ("peak_pagefile", ctypes.c_size_t)]
+
+
+psapi.GetProcessMemoryInfo.argtypes = [W.HANDLE, ctypes.c_void_p, W.DWORD]
+
+
 class Process:
     """Read-only view of another process: its modules and the HIP runtime they resolve to."""
     exit = None
+
+    def memory_mb(self):
+        """Working set and private (commit charge) in MiB; for long-run growth checks."""
+        c = PMC()
+        c.cb = ctypes.sizeof(PMC)
+        if not psapi.GetProcessMemoryInfo(self.h, ctypes.byref(c), c.cb):
+            return None
+        return {"ws": round(c.wss / 2**20), "private": round(c.pagefile / 2**20)}
 
     def __init__(self, pid, handle=None):
         self.pid = pid
@@ -573,11 +590,14 @@ def trial(args):
                     result["failure"] = "listener is not the engine process"
                 else:
                     started, box = time.monotonic(), {}
+                    result["memory_mb"] = [{"t": 0, **(proc.memory_mb() or {})}]
                     worker = threading.Thread(target=lambda: box.update(code=client(
                         args.stage, folder, args.port, args.work, packet, args.warmup, args.repeats, args.timeout, args.units)))
                     worker.start()
                     while worker.is_alive() and proc.exit is None:
                         proc.pump(0.2)
+                        if time.monotonic() - started >= 5 * len(result["memory_mb"]) and proc.exit is None:
+                            result["memory_mb"].append({"t": 5 * len(result["memory_mb"]), **(proc.memory_mb() or {})})
                     worker.join(5)
                     result["client_s"] = round(time.monotonic() - started, 1)
                     result["client_exit"] = box.get("code", -1)
@@ -601,8 +621,9 @@ def trial(args):
                 if proc.crash:
                     result["phases"]["crash"] = proc.runtime(app_dir, sdk, "crash")
     perf.write(folder / "result.json", scrub(result))
-    print(json.dumps(scrub({k: (v if k != "events" or args.stage != "sniff" else v[-12:]) for k, v in result.items()
-                            if k not in ("phases", "first_chance", "crash")}), ensure_ascii=False))
+    brief = dict(result, events=(result.get("events") or [])[-12:] if args.stage == "sniff" else result.get("events"),
+                 memory_mb=(result.get("memory_mb") or [{}])[::max(1, len(result.get("memory_mb") or [1]) // 6)])
+    print(json.dumps(scrub({k: v for k, v in brief.items() if k not in ("phases", "first_chance", "crash")}), ensure_ascii=False))
     for name, phase in result["phases"].items():
         print(name + ": " + ", ".join(f"{m['name']}[{m['category']} {m['version'] or '-'}]" for m in phase["modules"]
                                       if m["name"] != EXE))
@@ -630,7 +651,9 @@ def main():
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--health", type=int, default=300)
     parser.add_argument("--settle", type=float, default=5)
-    parser.add_argument("--graceful", action="store_true", help="stop the engine with Ctrl+C instead of TerminateProcess")
+    # Children of this process inherit the "ignore Ctrl+C" attribute on Windows, so the event is
+    # delivered but no SIGINT handler runs; --graceful therefore falls back to TerminateProcess here.
+    parser.add_argument("--graceful", action="store_true", help="try Ctrl+C before TerminateProcess (needs a child with Ctrl+C enabled)")
     parser.add_argument("--graceful-wait", type=int, default=20, help="seconds to wait after Ctrl+C before force-killing")
     parser.add_argument("--wait-idle", type=int, default=0, help="seconds to wait for other engine processes")
     parser.add_argument("--dry-run", action="store_true", help="print the final environment and runtime identity only")

@@ -44,6 +44,8 @@
 | S3 omni | hip-apm-fix | R1 | `GGML_CUDA_DISABLE_GRAPHS=1` | PASS；spoken 3 token 1239 ms（基线 1259），prefill 29 ms（基线 44） | 同上 |
 | op-trace 剖析 | hip-trace（旧插桩） | R1 | MTMD=ROCm0, OP_TRACE | CRASH `0xC0000409` 于首个用户单元：`hipEventRecord invalid resource handle` | 插桩自身竞态，见下 |
 
+| 长稳：002-speed 连续 13 会话（1 预热 + 12 测量，同一进程 837 s） | hip-apm-fix | R1 | 无 | PASS：13/13 会话 19/19 提交，工具 36/36 有效回执，133 个非静音块，日志无 ROCm error/assert；`commit_ms` P50 16.3–17.7 s 无漂移（首 16301 → 末 17672 ms），`generate_ms` P50 ≈2.42 s 平稳；私有字节 27.6→28.4 GB，≈56 MB/会话缓慢增长 | [long-run-002](evidence/long-run-002.json) |
+
 对照补充：R1 若把 `rocblas.dll` 也复制到 exe 旁，rocBLAS 因找不到 `rocblas/library/TensileLibrary.dat` 直接 `rocblas_abort`（`0xC0000409`），说明 rocBLAS 本体无问题且需保留在 SDK 目录。
 
 ## 已由实验确认
@@ -75,10 +77,11 @@
 | 基线 | 1365 | 311 | 318 / 184 | 834 | 79.4 | — |
 | E1 `GGML_CUDA_FORCE_CUBLAS=ON`（hip-cublas） | 217（等待移入 prefill 1423） | 286 | 362 / 210 | 728 | 84.8 | **无收益**：prefill 变同步，每单元略差；MMQ 路径已优于 rocBLAS+反量化 |
 | E2 `GGML_CUDA_GRAPH_OPT=1`（多流图优化） | 1213（−11%） | 246（−21%） | 291 / 179 | **2704（+225%）** | 72.8 | 解码更快但 TTS 慢 3 倍，损害首音延迟，不采纳 |
+| E3 `apm-variants`（B0-fixed + HIP 变体键修复，R1，无开关） | 1207（−5.5%） | 227（−6%） | 277 / 171 | 649 | 68.9 | 与 B0-fixed 同轮（1277 / 242 / 841 / 69.2 s）相比，单元处理 started→committed 中位 1649→1602 ms，排队 send→commit 中位 7.1→7.2 s：**端到端无可测变化**（各 1 次） |
 
 证据：[evidence/kernel-and-graph-toggles.json](evidence/kernel-and-graph-toggles.json)、[.prof.jsonl](evidence/kernel-and-graph-toggles.prof.jsonl)。
 
-发现的上游 HIP 遗漏：O5 的"按图结构缓存 CUDA Graph"（`omni_o5_enable_cuda_graph_variants`）只查注册名 `CUDA`，HIP 构建的注册名是 `ROCm`，因此 HIP 上从未启用，每次图切换都要付一次 eager + 捕获。[hip-graph-variants.patch](hip-graph-variants.patch) 补上 `ROCm` 回退（3 行）；构建用例 `apm-variants` = B0-fixed + 该补丁，对照待跑。
+发现的上游 HIP 遗漏：O5 的"按图结构缓存 CUDA Graph"（`omni_o5_enable_cuda_graph_variants`）只查注册名 `CUDA`，HIP 构建的注册名是 `ROCm`，因此 HIP 上从未启用，每次图切换都要付一次 eager + 捕获。[hip-graph-variants.patch](hip-graph-variants.patch) 补上 `ROCm` 回退（3 行）；构建用例 `apm-variants` = B0-fixed + 该补丁。E3 对照显示修复后 spoken/non-spoken 中位略降但端到端无显著变化，每单元的 eager + 捕获开销并非主要来源（主要来源是 MoE 预填充 kernel）。补丁保留为可选，不并入 B0-fixed。
 
 ## 已排除（针对本次访问违例）
 
@@ -89,11 +92,11 @@
 
 ## 待验证 / 已知问题
 
-- **进程级正常退出**：会话级 `session.closed` 正常；但向进程发送真实 Ctrl+C（已验证送达）后 60 s 内不退出，需 TerminateProcess。原因未定位（停服监视线程或 `omni_free`）。
-- **吞吐**：每单元 `generate_ms` P50 2.2–2.8 s（P95 4.8–6.5 s）> 1 s 节拍，排队累积（`commit_ms` P50 ≈21 s）。热点已定位到 MoE 预填充 kernel（≈700 ms/单元）与每单元 eager+捕获（≈270 ms）；`apm-variants` 对照、MoE kernel 级优化尚未完成。
+- **进程级退出**：会话级 `session.closed` 正常。进程级 Ctrl+C 在本测试环境无法验证：harness 启动的子进程继承"忽略 Ctrl+C"属性，最小测试程序同样收不到 SIGINT（只有自行 `SetConsoleCtrlHandler(NULL, FALSE)` 的进程才能收到），不是引擎缺陷；runner 以 TerminateProcess 收尾，进程退出路径（`omni_free` 等）未被覆盖。
+- **吞吐**：每单元 `generate_ms` P50 2.2–2.8 s（P95 4.8–6.5 s）> 1 s 节拍，排队累积（`commit_ms` P50 ≈21 s）。热点 = MoE 预填充 kernel（≈700 ms/单元，≈19 GB/s，相对 D2D memcpy ≈90 GB/s 的 roofline 有 4–5× 空间）与解码每步 ≈931 个 kernel 的发射延迟（≈85 ms/步，MoE 只占 8 ms）。两项都需要 kernel/图融合级改动，不在本阶段开关实验可达范围。
 - **冷启动**：LLM 权重加载 ≈36 s（主机侧同步拷贝瓶颈）、其他初始化 ≈1 s、系统预填充 ≈5 s。
 - TTS/Token2Wav：002 回放 11 段 24 kHz 音频共 12.36 s，RMS 0.059–0.109；语音内容质量未人工试听（WAV 留本机）。
-- 长时间运行（≥10 分钟）稳定性尚未执行；projector-igpu 单变量尚未在干净机器复测。
+- 长稳 14 分钟内无故障、延迟无漂移，但私有字节 ≈56 MB/会话缓慢增长，需更长运行判断是否泄漏；projector-igpu 单变量尚未在干净机器复测；打断延迟与首音延迟尚未按验收口径测量。
 - op-trace 插桩竞态已修（见上），trace 构建可正常运行；探针 kernel 启动崩溃未解。
 
 ## 复现
@@ -110,6 +113,7 @@ python perf/e000/run_e000.py omni  $B --packet .local/perf/e000/packet-001.json 
 python perf/e000/run_e000.py replay $B --packet .local/perf/e000/packet-001.json --work 001-backpack --label B0F-replay-001
 python perf/e000/run_e000.py omni  $B --set OMNI_O5_VPM_FLASH_ATTN=0 --packet .local/perf/e000/packet-001.json --label V1-omni-fa-off
 python perf/e000/run_e000.py omni  $B --set GGML_CUDA_DISABLE_GRAPHS=1 --packet .local/perf/e000/packet-001.json --label G1-omni-graphs-off
+python perf/e000/run_e000.py replay $B --packet .local/perf/e000/packet-002.json --work 002-speed --warmup 1 --repeats 12 --timeout 2400 --label LONG-002-x12   # 长稳 ≈14 min
 # 访问违例复现（仅抓现场，计时不参考）
 python perf/e000/run_e000.py init-text --bin .local/perf/hip-base --src .local/perf/src-compat --runtime R0 --debug --set MTMD_BACKEND_DEVICE=ROCm0 --label S0-init-text-R0-base
 python perf/e000/collect.py perf/e000/evidence/b0-fixed.json .local/perf/e000/runs/*-B0F-*
