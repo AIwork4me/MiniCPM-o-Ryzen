@@ -14,7 +14,7 @@ BLOCK = r'''
 // Rows: one per eager ggml node (op/name/ne), per graph replay, per host<->device copy and per
 // synchronize. gpu_us comes from two hipEvents on the node's stream; cpu0/cpu1 bracket the launch.
 #include <chrono>
-#include <deque>
+#include <list>
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -69,7 +69,7 @@ struct sink_t {
     uint64_t        rows   = 0;
     double          cpu_ms = 0;
     double          gpu_ms = 0;
-    std::deque<rec> pending;
+    std::list<rec>   pending;  // nodes are stable: spans stay owned by their thread until end()
 };
 inline sink_t & sink() {
     static sink_t s;
@@ -139,29 +139,38 @@ inline void resolve_ready_locked() {  // only spans whose end event already fire
     }
 }
 
-inline void resolve_all_locked() {
+inline void resolve_ended_locked() {  // too many open spans: drain the finished ones, keep the rest in place
     auto & s = sink();
-    std::deque<rec> keep;
-    for (auto & r : s.pending) {
-        if (r.ended) {
-            CUDA_CHECK(cudaEventSynchronize(r.ev1));
-            finish_locked(r);
+    for (auto it = s.pending.begin(); it != s.pending.end();) {
+        if (it->ended) {
+            CUDA_CHECK(cudaEventSynchronize(it->ev1));
+            finish_locked(*it);
+            it = s.pending.erase(it);
         } else {
-            keep.push_back(r);
+            ++it;
         }
     }
-    s.pending.swap(keep);
 }
 
-// Start a timed span on `stream`; nullptr when inactive. Must not run during stream capture.
+inline bool capturing(cudaStream_t stream) {
+#ifdef GGML_USE_HIP
+    hipStreamCaptureStatus status;
+    return hipStreamGetCaptureInfo(stream, &status, nullptr) == hipSuccess && status != hipStreamCaptureStatusNone;
+#else
+    cudaStreamCaptureStatus status;
+    return cudaStreamGetCaptureInfo(stream, &status, nullptr) == cudaSuccess && status != cudaStreamCaptureStatusNone;
+#endif
+}
+
+// Start a timed span on `stream`; nullptr when inactive or the stream is capturing.
 inline rec * begin(bool active, cudaStream_t stream, const char * op, const char * name, int64_t a, int64_t b, int64_t c) {
-    if (!active || !cfg().on) {
+    if (!active || !cfg().on || capturing(stream)) {
         return nullptr;
     }
     auto & s = sink();
     std::lock_guard<std::mutex> lk(s.m);
     if (s.pending.size() >= 4096) {
-        resolve_all_locked();
+        resolve_ended_locked();
     }
     s.pending.push_back(rec());
     rec & r = s.pending.back();
@@ -196,7 +205,7 @@ inline void flush() {
     }
     auto & s = sink();
     std::lock_guard<std::mutex> lk(s.m);
-    resolve_all_locked();
+    resolve_ended_locked();
     if (s.f) {
         std::fflush(s.f);
     }

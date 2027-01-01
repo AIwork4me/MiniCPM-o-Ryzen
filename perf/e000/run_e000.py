@@ -268,8 +268,29 @@ class Process:
         raise NotImplementedError
 
 
+CTRL_C = """import ctypes, os, sys, time
+k = ctypes.windll.kernel32
+k.FreeConsole()
+if not k.AttachConsole(%d):
+    sys.exit(3)
+k.SetConsoleCtrlHandler(None, True)  # the helper itself ignores the event it raises
+sys.stdout = sys.stderr = open(os.devnull, "w")
+sys.exit(0 if k.GenerateConsoleCtrlEvent(0, 0) else 4)
+"""
+
+
+def console_ctrl_c(pid):
+    """Deliver a real Ctrl+C to a console-less child so its SIGINT handler can shut it down."""
+    try:
+        return sp.run([sys.executable, "-I", "-c", CTRL_C % pid], capture_output=True, timeout=10).returncode
+    except (OSError, sp.TimeoutExpired):
+        return -1
+
+
 class Child(Process):
     """Plain engine started by Popen."""
+    graceful = False
+
     def __init__(self, command, cwd, env, log):
         self.child = sp.Popen(command, cwd=cwd, env=env, stdout=log, stderr=sp.STDOUT)
         super().__init__(self.child.pid)
@@ -279,6 +300,12 @@ class Child(Process):
         self.exit = self.child.poll()
 
     def terminate(self):
+        self.ctrl_c = console_ctrl_c(self.pid) if self.graceful and self.child.poll() is None else None
+        if self.ctrl_c == 0:
+            try:
+                self.child.wait(self.graceful_wait)
+            except sp.TimeoutExpired:
+                pass
         if self.child.poll() is None:
             self.child.terminate()
             try:
@@ -530,6 +557,8 @@ def trial(args):
     cmd = command(app_dir, args.models.resolve(), args.port, args.server_arg)
     with (folder / "server.log").open("wb") as log:
         proc = (Debuggee if args.debug else Child)(cmd, args.src, env, log)
+        Child.graceful = args.graceful
+        Child.graceful_wait = args.graceful_wait
         try:
             proc.pump(0.2)
             result["phases"]["spawn"] = proc.runtime(app_dir, sdk, "spawn")
@@ -562,6 +591,8 @@ def trial(args):
         finally:
             proc.terminate()
             result["exit_code"] = proc.exit
+            if getattr(proc, "ctrl_c", None) is not None:
+                result["ctrl_c_helper"] = proc.ctrl_c
             if proc.exit is not None and proc.exit > 0x7FFFFFFF:
                 result["exit_hex"] = f"0x{proc.exit & 0xFFFFFFFF:08X}"
             if args.debug:
@@ -599,6 +630,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=300)
     parser.add_argument("--health", type=int, default=300)
     parser.add_argument("--settle", type=float, default=5)
+    parser.add_argument("--graceful", action="store_true", help="stop the engine with Ctrl+C instead of TerminateProcess")
+    parser.add_argument("--graceful-wait", type=int, default=20, help="seconds to wait after Ctrl+C before force-killing")
     parser.add_argument("--wait-idle", type=int, default=0, help="seconds to wait for other engine processes")
     parser.add_argument("--dry-run", action="store_true", help="print the final environment and runtime identity only")
     args = parser.parse_args()

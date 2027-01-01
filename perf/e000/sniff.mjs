@@ -24,9 +24,21 @@ const origin=performance.now(), out=fs.createWriteStream(join(folder,'events.ndj
 const log=object=>out.write(JSON.stringify(object)+'\n');
 const socket=new WebSocket('ws://127.0.0.1:'+port+'/backend');
 let sent=0, committed=0, created=false, closing=false, timer, tick, tail;
+const pcm=new Map();  // unit -> {rate, chunks[]} for the optional local WAV dump (SNIFF_WAV=1)
+function writeWav(unit){
+  const a=pcm.get(unit); if(!a) return;
+  const data=Buffer.concat(a.chunks), n=data.length/4, bytes=44+data.length;
+  const h=Buffer.alloc(44); h.write('RIFF',0); h.writeUInt32LE(bytes-8,4); h.write('WAVEfmt ',8);
+  h.writeUInt32LE(16,16); h.writeUInt16LE(3,20); h.writeUInt16LE(1,22); h.writeUInt32LE(a.rate,24);
+  h.writeUInt32LE(a.rate*4,28); h.writeUInt16LE(4,32); h.writeUInt16LE(32,34); h.write('data',36); h.writeUInt32LE(data.length,40);
+  let energy=0; for(let i=0;i<data.length;i+=4)energy+=data.readFloatLE(i)**2;
+  fs.writeFileSync(join(folder,`tts-unit${unit}.wav`),Buffer.concat([h,data]));
+  log({event:'client.wav',unit,sample_rate:a.rate,seconds:Math.round(n/a.rate*1000)/1000,rms:Math.sqrt(energy/n)});
+}
 const finish=why=>{
   clearTimeout(timer); clearTimeout(tick); clearTimeout(tail);
   log({ms:Math.round(performance.now()-origin),event:'client.'+why,sent,committed});
+  if(process.env.SNIFF_WAV) for(const unit of pcm.keys()) writeWav(unit);
   out.end(()=>{try{socket.close();}catch{} setTimeout(()=>process.exit(why==='drained'?0:1),200);});
 };
 const send=object=>{try{socket.send(JSON.stringify(object));}catch{finish('send-failed');}};
@@ -42,7 +54,10 @@ socket.onmessage=({data})=>{
   if(e.type.startsWith('response.tool_call.')||e.type==='response.text.delta'||e.type==='response.output_text.delta')
     Object.assign(row,Object.fromEntries(Object.entries(e).filter(([k])=>!['audio','session_id','trace_id','schema'].includes(k))));
   if(e.type==='error') row.error={code:e.code,message:String(e.message??'').slice(0,300),detail:String(JSON.stringify(e.detail??'')).slice(0,300)};
-  if(e.audio) row.audio_bytes=Buffer.from(e.audio,'base64').length;
+  if(e.audio) {
+    const buf=Buffer.from(e.audio,'base64'); row.audio_bytes=buf.length;
+    if(process.env.SNIFF_WAV && Number.isFinite(e.sample_rate)) { const a=pcm.get(e.unit_index)??{rate:e.sample_rate,chunks:[]}; a.chunks.push(buf); pcm.set(e.unit_index,a); }
+  }
   log(row);
   if(e.type==='session.created') {
     created=true;

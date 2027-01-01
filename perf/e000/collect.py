@@ -10,11 +10,36 @@ sys.path.insert(0, str(ROOT))
 import perf_ryzen as perf
 
 
+def replay_summary(folder):
+    """fc-bench counts and P50/P95 for the key latency metrics; nothing from the media."""
+    if not (folder / "summary.json").is_file():
+        return None
+    rows = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
+    out = []
+    for row in rows:
+        keep = {k: row.get(k) for k in ("index", "warmup", "completed", "failure", "expected", "sent", "committed", "metrics",
+                                        "audio_chunks", "signal_chunks", "tool_calls", "valid_acked", "issues", "over_1s")}
+        for k in ("commit_ms", "start_ms", "pcm_ms", "signal_ms", "generate_ms", "tool_ack_ms", "cost_token2wav_ms"):
+            keep[k] = {x: (row.get(k) or {}).get(x) for x in ("n", "p50", "p95")}
+        out.append(keep)
+    return out
+
+
+def wav_stats(folder):
+    """sniff runs: per-unit TTS audio length and RMS from events.ndjson (local file)."""
+    if not (folder / "events.ndjson").is_file():
+        return None
+    return [{k: e.get(k) for k in ("unit", "sample_rate", "seconds", "rms")} for e in
+            (json.loads(l) for l in (folder / "events.ndjson").read_text(encoding="utf-8", errors="replace").splitlines())
+            if e.get("event") == "client.wav"]
+
+
 def load(folder):
     identity = json.loads((folder / "identity.json").read_text(encoding="utf-8"))
     result = json.loads((folder / "result.json").read_text(encoding="utf-8"))
     crash = result.get("crash") or {}
     return {
+        "debug": identity.get("debug", False), "replay": replay_summary(folder), "tts_audio": wav_stats(folder),
         "label": result["label"], "stage": result["stage"], "runtime": identity["runtime"]["mode"],
         "exe_sha256": identity["exe_sha256"][:16], "src_head": identity["src"]["head"][:12],
         "src_numstat_sha256": identity["src"]["numstat_sha256"][:16], "toggles": identity["toggles"],
