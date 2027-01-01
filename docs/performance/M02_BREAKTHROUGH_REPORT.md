@@ -36,6 +36,19 @@
 | 计时修复 | `tools/server/ws_handler.cpp` `mul_mat_q_case` 无关；metrics 事件前 | 已移植 |
 | Phase 8 快速切换 | `ws_handler.cpp` `create_session_octx` → `omni_init_from_models` | 构建中 |
 
+### 每单元时间去哪了（G01，由引擎 `[prof]` 日志回归得出，`perf/m02/decode/decode_from_logs.py`）
+
+spoken decode 段耗时 = 预填充排空 + 每 token 解码 × token 数（最小二乘拟合，57 段）：
+
+| 构建 | 解码 ms/token（稳态） | 预填充排空 ms | spoken token/单元 | non-spoken 中位 ms | 每单元 预填充+spoken+non-spoken |
+| --- | --- | --- | --- | --- | --- |
+| B0 | 75.2 | 1052 | 6.3 | 509 | 2036 ms |
+| G01 | **78.0** | **626** | 6.2 | 274 | **1380 ms** |
+| G04a | 104.8 | 900 | 6.3 | 366 | 1928 ms |
+| G01+G04a | 88.9 | 619 | 6.2 | 286 | 1453 ms |
+
+G01 的 2.11 s/单元 ≈ 预填充 626（30%）+ spoken 解码 480（23%）+ non-spoken 解码 274（13%）+ VPM 306（15%）+ 其余 ≈420（TTS/Token2Wav/主机，20%）。**解码合计 ≈754 ms/单元，已超过预填充成为第一项**；稳态 78 ms/token 对 Mac 14.8 ms/token 仍是 5.3×。证据 `perf/m02/evidence/decode/decode-from-logs.json`。
+
 ## 四、每个优化命中的实际算子
 
 待归因运行（`GGML_CUDA_MMQ_TRACE` 逐次记录 tile、网格、LDS、专家 token 直方图、有效/空 block；`GGML_CUDA_OP_TRACE` 逐算子时间）。源码层面已确定：G01 只改变 `MUL_MAT_ID`（MoE）的 `mul_mat_q_case` tile 选择；G04a 只改变 RDNA3.5 的 `mmq_y`/`nwarps`；G10a 改变 `FLASH_ATTN_EXT` 的 kernel 家族（ViT 与 LLM 解码注意力都走它）。
@@ -59,7 +72,7 @@
 ## 七、三个最有效的优化方向排名（当前）
 
 1. MoE 预填充 tile（G01）：−400 ms/单元，零风险，已采纳。
-2. 视觉/音频编码器的发射与精度路径（G10a rocWMMA FA、音频图 HIP Graph）：待测，每项潜在 100–250 ms/单元。
+2. 解码（≈754 ms/单元，稳态 78 ms/token）：D00/D01/D02 + 逐 kernel 时间线待测；视觉/音频编码器的精度与发射路径（G10a rocWMMA FA）：待测，每项潜在 100–250 ms/单元。
 3. 模式切换免重载（Phase 8）：不影响每单元时间，但把产品切换从 40 s 降到秒级。
 
 ## 八、失败实验及原因
