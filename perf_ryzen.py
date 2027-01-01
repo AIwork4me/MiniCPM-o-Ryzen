@@ -19,7 +19,8 @@ PERF = r.HOME / "perf"
 # Experiment patches live under perf/; values are paths relative to it (E000 ones under e000/).
 PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            "apm-fix":"e000/audio-6da8aec9.patch","encoders":"e000/encoder-order.patch","vision-fix":"e000/vision-708c31d7.patch",
-           "apm-variants":"e000/apm-fix-hip-variants.patch"}
+           "apm-variants":"e000/apm-fix-hip-variants.patch",
+           "apm-metrics":"e001/fc-metrics-index.patch"}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
 TRACE = {"trace": "op-trace.patch", "trace-eager": "op-trace.patch"}
@@ -31,7 +32,9 @@ KERNEL = {"cublas": "-DGGML_CUDA_FORCE_CUBLAS=ON", "nofa": "-DGGML_CUDA_NO_FA=ON
 CASES = (*PATCHED, *TRACE, *KERNEL, "base", "graphs-off", "graphs-env-off", "apm-device", "apm-cpu", "vision-cpu", "vision-fa-off")
 TOGGLES = ("OMNI_APM_CPU", "OMNI_VISION_CPU", "OMNI_O5_VPM_FLASH_ATTN", "MTMD_BACKEND_DEVICE",
            "OMNI_BACKEND_DEVICE", "OMNI_VISION_PREPROCESS", "GGML_CUDA_DISABLE_GRAPHS",
-           "OMNI_O5_EAGER_PCM", "OMNI_O5_REQUIRE_PROMPT_CACHE")
+           "OMNI_O5_EAGER_PCM", "OMNI_O5_REQUIRE_PROMPT_CACHE",
+           "GGML_CUDA_GRAPH_OPT", "OMNI_O5_CUDA_GRAPH_VARIANTS", "OMNI_FC_TRACE",
+           "GGML_CUDA_OP_TRACE", "GGML_CUDA_GRAPH_TRACE", "OMNI_E000_ENCODERS", "OMNI_VOC_DEVICE")
 ARCHIVE = "https://stable.repo.amd.com/rocm/core/tarball/therock-dist-windows-gfx1151-10.2.0.tar.gz"
 
 
@@ -95,7 +98,7 @@ def prepare_env(sdk, case, device, current):
         # sessions (APM falls back to CPU and aborts), base + MTMD_BACKEND_DEVICE is the
         # runnable baseline B0' that the candidates are paired against.
         env["MTMD_BACKEND_DEVICE"] = device
-    elif case=="graphs-env-off":
+    if case=="graphs-env-off":
         env["GGML_CUDA_DISABLE_GRAPHS"] = "1"
     elif case=="apm-cpu":
         env["OMNI_APM_CPU"] = "1"
@@ -126,6 +129,8 @@ def build_dir(case):
 def patches(case):
     """Shared Windows compatibility fix first (every case), then the one experiment."""
     chain = [COMPAT] if COMPAT.is_file() else []
+    if case=="apm-metrics":
+        chain.append(r.ROOT/"perf"/PATCHED["apm-fix"])
     if case in PATCHED:
         chain.append(r.ROOT/"perf"/PATCHED[case])
     elif case in TRACE:
@@ -159,7 +164,11 @@ def source(case, create=False):
         raise ValueError("Unexpected source changes. Retain the old worktree and inspect it.")
     for patch in reversed(chain):
         r.run(["git","apply","--reverse","--check",patch],src)
-    return src, sha(chain[-1]) if case in PATCHED or case in TRACE else None, sha(COMPAT) if COMPAT.is_file() else None
+    digest = sha(chain[-1]) if case in PATCHED or case in TRACE else None
+    if case == "apm-metrics":
+        # Preserve the existing single-patch identities. Bind both ordered patches here.
+        digest = hashlib.sha256("".join(sha(p) for p in chain[-2:]).encode("ascii")).hexdigest()
+    return src, digest, sha(COMPAT) if COMPAT.is_file() else None
 
 
 def settings(sdk, case):

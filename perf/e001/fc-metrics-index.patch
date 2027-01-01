@@ -1,0 +1,18 @@
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -2371,5 +2371,4 @@
+             const auto t_prefill_end = std::chrono::steady_clock::now();
+             const double prefill_ms = elapsed_ms(t_prefill_start, t_prefill_end);
+             stamp_progress(); // prefill finished
+-            const int fc_unit_index = octx->fc_unit_index;
+
+@@ -2417,5 +2416,8 @@
+             {
+                 // Per-Unit metrics event on the FC realtime stream.
++                // Prefill only queued work. Read the index after both decodes
++                // completed, before this WS handler can submit the next unit.
++                const int fc_unit_index = octx->fc_unit_index;
+                 const int steps = octx->fc_last_non_spoken_steps.load(std::memory_order_relaxed);
+                 json m;
+                 m["type"] = "response.unit.metrics";

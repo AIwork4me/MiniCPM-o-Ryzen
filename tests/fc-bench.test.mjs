@@ -69,3 +69,33 @@ test('open loop sends a second input before any commit, ignores text deltas for 
   assert.equal(trace.report(2).summary.committed,2);
   assert.equal(trace.report(2).summary.pcm_ms.n,0);
 });
+
+test('FC metrics are joined by both identifiers even when delivered early',()=>{
+  const t=startTrace(work,manifest);
+  t.sent(input,100,100);
+  t.handle({type:'response.unit.metrics',unit_index:7,input_id:'u0000',generate_ms:12},112);
+  t.handle(started,113); t.handle(end,115);
+  const a=t.report(1);
+  assert.equal(a.summary.generate_ms.p50,12);
+  assert.equal(a.summary.metrics,1);
+  assert.equal(a.units[0].metrics_unit,7);
+  assert.equal(a.issues.length,0);
+});
+
+test('misjoined or duplicate measurements never enter a distribution',()=>{
+  for(const kind of ['early','late','duplicate']) {
+    const t=startTrace(work,manifest);
+    const m={type:'response.unit.metrics',input_id:'u0000',unit_index:kind==='duplicate'?7:6,cost_tts_ms:888};
+    t.sent(input,100,100);
+    if(kind==='early') t.handle(m,105);
+    t.handle(started,110); t.handle(end,120);
+    if(kind!=='early') t.handle(m,130);
+    if(kind==='duplicate') t.handle(m,140);
+    const a=t.report(1);
+    assert.deepEqual(t.report(1),a);
+    assert.equal(a.summary.metrics,0);
+    assert.equal(a.summary.cost_tts_ms.n,0);
+    assert.equal(a.summary.commit_ms.p50,20);
+    assert.equal(a.issues.length,1);
+  }
+});

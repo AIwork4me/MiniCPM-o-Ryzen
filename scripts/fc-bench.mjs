@@ -43,12 +43,15 @@ export function startTrace(work,manifest) {
       if(!row || row.commit_ms!=null)throw Error('missing or duplicate unit');
       row.commit_ms=ms(now-row.send_ms);
     } else if(e.type==='response.unit.metrics') {
-      // Metrics are tied to the input_id the handler set. The stock server (de250a94) reports
-      // fc_unit_index one behind the committed unit, so the index mismatch is recorded, not fatal.
       const row=rows.get(e.input_id);
-      if(!row)throw Error('bad metrics mapping');
-      if(row.unit!==undefined && row.unit!==idx)issues.push('metrics_unit_index_mismatch');
-      row.metrics=Object.fromEntries(fields.map(k=>[k, Number.isFinite(e[k]) && e[k]>=0? e[k]:null]));
+      if(!row || !Number.isInteger(idx))throw Error('bad metrics mapping');
+      // Keep client timestamps even if an old engine joined the wrong T2W timing.
+      // Delay validation until report(), since messages can arrive out of order.
+      row.metrics_count=(row.metrics_count??0)+1;
+      if(row.metrics_count===1){
+        row.metrics_unit=idx;
+        row.metrics=Object.fromEntries(fields.map(k=>[k, Number.isFinite(e[k]) && e[k]>=0? e[k]:null]));
+      }
     } else if(['response.spoken.delta','response.spoken.delta.audio'].includes(e.type) && e.audio) {
       const row=units.get(idx);
       const pcm=Buffer.from(e.audio,'base64');
@@ -83,17 +86,24 @@ export function startTrace(work,manifest) {
     } else if(e.type==='error')throw Error('FC backend error');
   }
   function report(expected) {
-    const samples=[...rows.values()];
+    const anomalies=[...issues];
+    const samples=[...rows.values()].map(original=>{
+      const row={...original};
+      if(row.metrics_count>1) anomalies.push('duplicate_metrics');
+      if(row.metrics_count && row.metrics_unit!==row.unit) anomalies.push('metrics_unit_index_mismatch');
+      if(row.metrics_count!==1 || row.metrics_unit!==row.unit) delete row.metrics;
+      return row;
+    });
     const commits=samples.filter(x=>x.commit_ms!=null).length;
     const tools=[...calls.values()];
     const valid=tools.filter(c=>c.ok && c.ack_ms!=null).length;
     const summary={expected,sent:rows.size,committed:commits,metrics:samples.filter(x=>x.metrics).length,
       audio_chunks:audio.length,signal_chunks:audio.filter(x=>x.signal).length,
       tool_calls:tools.length,valid_acked:valid,tool_ack_ms:dist(tools.map(c=>c.ack_ms)),
-      issues:issues.length,over_1s:samples.filter(x=>x.commit_ms>=1000).length};
+      issues:anomalies.length,over_1s:samples.filter(x=>x.commit_ms>=1000).length};
     for(const k of ['send_late_ms','start_ms','commit_ms','pcm_ms','signal_ms',...fields])
       summary[k]=dist(samples.map(x=>x[k]??x.metrics?.[k]));
-    return {summary,units:samples,audio,tools,issues};
+    return {summary,units:samples,audio,tools,issues:anomalies};
   }
   return {sent,handle,report,committed:()=>[...rows.values()].filter(x=>x.commit_ms!=null).length};
 }
