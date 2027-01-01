@@ -22,7 +22,10 @@ COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candida
 TRACE = {"trace": "op-trace.patch", "trace-eager": "op-trace.patch"}
 TRACE_EAGER = {"trace-eager": {"GGML_CUDA_DISABLE_GRAPHS": "1"}}
 TRACE_ENV = {"GGML_CUDA_OP_TRACE": "optrace.csv", "GGML_CUDA_GRAPH_TRACE": "1"}  # csv lands in the server cwd
-CASES = (*PATCHED, *TRACE, "base", "graphs-off", "graphs-env-off", "apm-device", "apm-cpu", "vision-cpu", "vision-fa-off")
+# Build-time kernel-path experiments on the stock (compat) source: rocBLAS GEMM instead of
+# the int8 MMQ kernels, and no FlashAttention. Same replay env as base.
+KERNEL = {"cublas": "-DGGML_CUDA_FORCE_CUBLAS=ON", "nofa": "-DGGML_CUDA_NO_FA=ON"}
+CASES = (*PATCHED, *TRACE, *KERNEL, "base", "graphs-off", "graphs-env-off", "apm-device", "apm-cpu", "vision-cpu", "vision-fa-off")
 TOGGLES = ("OMNI_APM_CPU", "OMNI_VISION_CPU", "OMNI_O5_VPM_FLASH_ATTN", "MTMD_BACKEND_DEVICE",
            "OMNI_BACKEND_DEVICE", "OMNI_VISION_PREPROCESS", "GGML_CUDA_DISABLE_GRAPHS",
            "OMNI_O5_EAGER_PCM", "OMNI_O5_REQUIRE_PROMPT_CACHE")
@@ -71,7 +74,9 @@ def prepare_env(sdk, case, device, current):
     if case not in CASES:
         raise ValueError("Unknown experiment")
     if case=="apm-device" and not re.fullmatch(r"[A-Za-z0-9._:-]+", device or ""):
-        raise ValueError("Supply the actual enumerated ggml name via --ggml-device")
+        raise ValueError("Supply the actual enumerated ggml name via --ggml-device")  # e.g. ROCm0
+    if device and not re.fullmatch(r"[A-Za-z0-9._:-]+", device):
+        raise ValueError("Invalid --ggml-device name")
     env = {k:v for k,v in current.items() if k.upper() not in TOGGLES}
     env.update(HIP_PATH=str(sdk), ROCM_PATH=str(sdk), OMNI_O5_REQUIRE_PROMPT_CACHE="1",
                OMNI_O5_EAGER_PCM="1")
@@ -82,7 +87,10 @@ def prepare_env(sdk, case, device, current):
     device_lib = sdk/"lib"/"llvm"/"amdgcn"/"bitcode"
     if os.name=="nt" and (device_lib/"oclc_abi_version_400.bc").is_file():
         env["HIP_DEVICE_LIB_PATH"] = str(device_lib)
-    if case=="apm-device":
+    if case=="apm-device" or (device and case!="apm-cpu"):
+        # every case may pin the APM/CLIP device: where the stock build cannot initialize O5
+        # sessions (APM falls back to CPU and aborts), base + MTMD_BACKEND_DEVICE is the
+        # runnable baseline B0' that the candidates are paired against.
         env["MTMD_BACKEND_DEVICE"] = device
     elif case=="graphs-env-off":
         env["GGML_CUDA_DISABLE_GRAPHS"] = "1"
@@ -107,7 +115,7 @@ def tool(sdk, name):
 
 
 def build_dir(case):
-    if case in PATCHED or case in TRACE:
+    if case in PATCHED or case in TRACE or case in KERNEL:
         return PERF/("hip-"+case)
     return PERF/("hip-graphs-off" if case=="graphs-off" else "hip-base")
 
@@ -153,10 +161,13 @@ def source(case, create=False):
 
 def settings(sdk, case):
     flags = [opt for opt in r.flags("hip") if not opt.startswith(("-DCMAKE_C_COMPILER=", "-DCMAKE_CXX_COMPILER="))]
-    return flags + ["-DCMAKE_C_COMPILER="+tool(sdk,"clang").as_posix(),
-                    "-DCMAKE_CXX_COMPILER="+tool(sdk,"clang++").as_posix(),
-                    "-DCMAKE_PREFIX_PATH="+sdk.as_posix(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-                    "-DGGML_STATIC=OFF", "-DGGML_HIP_GRAPHS="+("OFF" if case=="graphs-off" else "ON")]
+    flags += ["-DCMAKE_C_COMPILER="+tool(sdk,"clang").as_posix(),
+              "-DCMAKE_CXX_COMPILER="+tool(sdk,"clang++").as_posix(),
+              "-DCMAKE_PREFIX_PATH="+sdk.as_posix(), "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+              "-DGGML_STATIC=OFF", "-DGGML_HIP_GRAPHS="+("OFF" if case=="graphs-off" else "ON")]
+    if case in KERNEL:
+        flags.append(KERNEL[case])
+    return flags
 
 
 def audit(sdk, env):

@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 5282176..24afd11 100644
+index 5282176..62b7f29 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -88,6 +88,199 @@
+@@ -88,6 +88,282 @@
  #include <string>
  #include <vector>
  
@@ -12,8 +12,18 @@ index 5282176..24afd11 100644
 +// synchronize. gpu_us comes from two hipEvents on the node's stream; cpu0/cpu1 bracket the launch.
 +#include <chrono>
 +#include <deque>
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <dbghelp.h>
++#include <cstring>
++#pragma comment(lib, "dbghelp.lib")
++#pragma comment(lib, "psapi.lib")
 +
 +namespace optrace {
++
++void install_crash_filter();
 +
 +struct config_t {
 +    bool        on        = false;
@@ -30,7 +40,7 @@ index 5282176..24afd11 100644
 +};
 +
 +inline config_t & cfg() {
-+    static config_t c;
++    static config_t c = [] { install_crash_filter(); return config_t(); }();
 +    return c;
 +}
 +
@@ -67,6 +77,23 @@ index 5282176..24afd11 100644
 +    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 +}
 +
++// vendors/hip.h aliases Record/Synchronize/Destroy/CreateWithFlags but not Query/ElapsedTime.
++inline cudaError_t query(cudaEvent_t e) {
++#ifdef GGML_USE_HIP
++    return hipEventQuery(e);
++#else
++    return cudaEventQuery(e);
++#endif
++}
++
++inline cudaError_t elapsed(float * ms, cudaEvent_t a, cudaEvent_t b) {
++#ifdef GGML_USE_HIP
++    return hipEventElapsedTime(ms, a, b);
++#else
++    return cudaEventElapsedTime(ms, a, b);
++#endif
++}
++
 +inline void open_locked() {
 +    auto & s = sink();
 +    if (!s.f) {
@@ -95,7 +122,7 @@ index 5282176..24afd11 100644
 +}
 +
 +inline void finish_locked(rec & r) {
-+    CUDA_CHECK(cudaEventElapsedTime(&r.gpu_ms, r.ev0, r.ev1));
++    CUDA_CHECK(elapsed(&r.gpu_ms, r.ev0, r.ev1));
 +    CUDA_CHECK(cudaEventDestroy(r.ev0));
 +    CUDA_CHECK(cudaEventDestroy(r.ev1));
 +    write_locked(r);
@@ -103,7 +130,7 @@ index 5282176..24afd11 100644
 +
 +inline void resolve_ready_locked() {  // only spans whose end event already fired; never waits
 +    auto & s = sink();
-+    while (!s.pending.empty() && s.pending.front().ended && cudaEventQuery(s.pending.front().ev1) == cudaSuccess) {
++    while (!s.pending.empty() && s.pending.front().ended && query(s.pending.front().ev1) == cudaSuccess) {
 +        finish_locked(s.pending.front());
 +        s.pending.pop_front();
 +    }
@@ -141,8 +168,8 @@ index 5282176..24afd11 100644
 +    r.a = a;
 +    r.b = b;
 +    r.c = c;
-+    CUDA_CHECK(cudaEventCreate(&r.ev0));
-+    CUDA_CHECK(cudaEventCreate(&r.ev1));
++    CUDA_CHECK(cudaEventCreateWithFlags(&r.ev0, 0));  // 0 = default, timing enabled
++    CUDA_CHECK(cudaEventCreateWithFlags(&r.ev1, 0));
 +    CUDA_CHECK(cudaEventRecord(r.ev0, stream));
 +    r.cpu0 = now_ns();
 +    return &r;
@@ -187,6 +214,62 @@ index 5282176..24afd11 100644
 +                  (unsigned long long) s.rows, s.cpu_ms, s.gpu_ms, cfg().path.c_str());
 +}
 +
++// Crash evidence (GGML_CUDA_CRASH_TRACE=1): unhandled-exception filter that prints the faulting
++// module+offset and a module+offset stack walk to stderr before the process dies. Nothing else.
++inline LONG WINAPI crash_filter(EXCEPTION_POINTERS * ep) {
++    const DWORD code = ep->ExceptionRecord->ExceptionCode;
++    const DWORD64 addr = (DWORD64) ep->ExceptionRecord->ExceptionAddress;
++    HMODULE mod = nullptr;
++    char name[MAX_PATH] = "?";
++    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++                       (LPCSTR) addr, &mod);
++    if (mod) {
++        GetModuleFileNameA(mod, name, MAX_PATH);
++    }
++    const char * base_name = std::strrchr(name, '\\');
++    base_name = base_name ? base_name + 1 : name;
++    std::fprintf(stderr, "\noptrace: UNHANDLED exception 0x%08lX at %s+0x%llx\n", (unsigned long) code, base_name,
++                 (unsigned long long) (mod ? addr - (DWORD64) mod : addr));
++    if (code == EXCEPTION_ACCESS_VIOLATION && ep->ExceptionRecord->NumberParameters >= 2) {
++        std::fprintf(stderr, "  access type=%llu target=0x%llx\n",
++                     (unsigned long long) ep->ExceptionRecord->ExceptionInformation[0],
++                     (unsigned long long) ep->ExceptionRecord->ExceptionInformation[1]);
++    }
++    HANDLE proc = GetCurrentProcess();
++    SymInitializeW(proc, nullptr, TRUE);
++    STACKFRAME64 frame = {};
++    frame.AddrPC.Offset    = ep->ContextRecord->Rip;    frame.AddrPC.Mode    = AddrModeFlat;
++    frame.AddrStack.Offset = ep->ContextRecord->Rsp;    frame.AddrStack.Mode = AddrModeFlat;
++    frame.AddrFrame.Offset = ep->ContextRecord->Rbp;    frame.AddrFrame.Mode = AddrModeFlat;
++    std::fprintf(stderr, "  stack (module+offset):\n");
++    for (int i = 0; i < 40; ++i) {
++        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, GetCurrentThread(), &frame, ep->ContextRecord, nullptr,
++                         SymFunctionTableAccess64, SymGetModuleBase64, nullptr) || !frame.AddrPC.Offset) {
++            break;
++        }
++        DWORD64 base = SymGetModuleBase64(proc, frame.AddrPC.Offset);
++        char modname[MAX_PATH] = "?";
++        if (base) {
++            IMAGEHLP_MODULE64 m = {};
++            m.SizeOfStruct = sizeof(m);
++            if (SymGetModuleInfo64(proc, base, &m) && m.ModuleName) {
++                std::strncpy(modname, m.ModuleName, MAX_PATH - 1);
++            }
++        }
++        std::fprintf(stderr, "    #%02d %s+0x%llx\n", i, modname,
++                     (unsigned long long) (base ? frame.AddrPC.Offset - base : frame.AddrPC.Offset));
++    }
++    std::fflush(stderr);
++    return EXCEPTION_EXECUTE_HANDLER;
++}
++
++inline void install_crash_filter() {
++    if (std::getenv("GGML_CUDA_CRASH_TRACE")) {
++        SetUnhandledExceptionFilter(crash_filter);
++    }
++}
++
++
 +// Graph capture/replay evidence: logged per capture and per replay when GGML_CUDA_GRAPH_TRACE is set.
 +inline void graph_note(const char * what, const void * key, const void * instance, uint64_t n) {
 +    if (!cfg().graph_log) {
@@ -202,7 +285,7 @@ index 5282176..24afd11 100644
  static_assert(sizeof(half) == sizeof(ggml_fp16_t), "wrong fp16 size");
  
  #define GGML_LOG_WARN_ONCE(str) \
-@@ -686,16 +879,20 @@ static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
+@@ -686,16 +962,20 @@ static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
      ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
  
      ggml_cuda_set_device(ctx->device);
@@ -223,7 +306,7 @@ index 5282176..24afd11 100644
  }
  
  static void ggml_backend_cuda_buffer_set_tensor_2d(ggml_backend_buffer_t buffer, struct ggml_tensor * tensor, const void * data,
-@@ -3155,6 +3352,7 @@ static const char * ggml_backend_cuda_get_name(ggml_backend_t backend) {
+@@ -3155,6 +3435,7 @@ static const char * ggml_backend_cuda_get_name(ggml_backend_t backend) {
  static void ggml_backend_cuda_free(ggml_backend_t backend) {
      ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *)backend->context;
  
@@ -231,7 +314,7 @@ index 5282176..24afd11 100644
      delete cuda_ctx;
      delete backend;
  }
-@@ -3165,7 +3363,9 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
+@@ -3165,7 +3446,9 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
  
      GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
  
@@ -241,7 +324,7 @@ index 5282176..24afd11 100644
  }
  
  static void ggml_backend_cuda_get_tensor_async(ggml_backend_t backend, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
-@@ -3174,7 +3374,9 @@ static void ggml_backend_cuda_get_tensor_async(ggml_backend_t backend, const ggm
+@@ -3174,7 +3457,9 @@ static void ggml_backend_cuda_get_tensor_async(ggml_backend_t backend, const ggm
  
      GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
  
@@ -251,7 +334,7 @@ index 5282176..24afd11 100644
  }
  
  static void ggml_backend_cuda_set_tensor_2d_async(ggml_backend_t backend, struct ggml_tensor * tensor, const void * data,
-@@ -3257,7 +3459,10 @@ static bool ggml_backend_cuda_cpy_tensor_async(ggml_backend_t backend_src, ggml_
+@@ -3257,7 +3542,10 @@ static bool ggml_backend_cuda_cpy_tensor_async(ggml_backend_t backend_src, ggml_
  static void ggml_backend_cuda_synchronize(ggml_backend_t backend) {
      ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *)backend->context;
  
@@ -262,7 +345,7 @@ index 5282176..24afd11 100644
  
      GGML_UNUSED(backend);
  }
-@@ -4484,7 +4689,10 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -4484,7 +4772,10 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
                  GGML_UNUSED(integrated);
  #endif  // NDEBUG
  
@@ -273,7 +356,7 @@ index 5282176..24afd11 100644
                  if (!ok) {
                      GGML_LOG_ERROR("%s: op not supported %s (%s)\n", __func__, node->name, ggml_op_name(node->op));
                  }
-@@ -4506,6 +4714,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -4506,6 +4797,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
  
              CUDA_CHECK(cudaStreamEndCapture(cuda_ctx->stream(), &graph->graph));
              ++cuda_ctx->graph_captures;
@@ -281,7 +364,7 @@ index 5282176..24afd11 100644
              graph_evaluated_or_captured = true; // CUDA graph has been captured
  
              std::lock_guard<std::mutex> lock(ggml_cuda_lock);
-@@ -4526,8 +4735,12 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -4526,8 +4818,12 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
              ggml_cuda_graph_update_executable(cuda_ctx, graph_key);
          }
          // Launch graph
@@ -294,11 +377,11 @@ index 5282176..24afd11 100644
  #else
          GGML_UNUSED(graph_key);
          graph_evaluated_or_captured = true;
-@@ -4620,7 +4833,10 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+@@ -4620,7 +4916,10 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
          CUDA_CHECK(cudaStreamBeginCapture(cuda_ctx->stream(), cudaStreamCaptureModeRelaxed));
      }
  
-+    optrace::rec * optrace_call = optrace::begin(!cuda_graph_update_required, cuda_ctx->stream(), "CALL", cgraph->name,
++    optrace::rec * optrace_call = optrace::begin(!cuda_graph_update_required, cuda_ctx->stream(), "CALL", "",
 +                                                 cgraph->n_nodes, use_cuda_graph, cuda_graph_update_required);
      ggml_cuda_graph_evaluate_and_capture(cuda_ctx, cgraph, use_cuda_graph, cuda_graph_update_required, graph_key);
 +    optrace::end(optrace_call, cuda_ctx->stream());

@@ -15,8 +15,18 @@ BLOCK = r'''
 // synchronize. gpu_us comes from two hipEvents on the node's stream; cpu0/cpu1 bracket the launch.
 #include <chrono>
 #include <deque>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <dbghelp.h>
+#include <cstring>
+#pragma comment(lib, "dbghelp.lib")
+#pragma comment(lib, "psapi.lib")
 
 namespace optrace {
+
+void install_crash_filter();
 
 struct config_t {
     bool        on        = false;
@@ -33,7 +43,7 @@ struct config_t {
 };
 
 inline config_t & cfg() {
-    static config_t c;
+    static config_t c = [] { install_crash_filter(); return config_t(); }();
     return c;
 }
 
@@ -70,6 +80,23 @@ inline int64_t now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// vendors/hip.h aliases Record/Synchronize/Destroy/CreateWithFlags but not Query/ElapsedTime.
+inline cudaError_t query(cudaEvent_t e) {
+#ifdef GGML_USE_HIP
+    return hipEventQuery(e);
+#else
+    return cudaEventQuery(e);
+#endif
+}
+
+inline cudaError_t elapsed(float * ms, cudaEvent_t a, cudaEvent_t b) {
+#ifdef GGML_USE_HIP
+    return hipEventElapsedTime(ms, a, b);
+#else
+    return cudaEventElapsedTime(ms, a, b);
+#endif
+}
+
 inline void open_locked() {
     auto & s = sink();
     if (!s.f) {
@@ -98,7 +125,7 @@ inline void write_locked(rec & r) {
 }
 
 inline void finish_locked(rec & r) {
-    CUDA_CHECK(cudaEventElapsedTime(&r.gpu_ms, r.ev0, r.ev1));
+    CUDA_CHECK(elapsed(&r.gpu_ms, r.ev0, r.ev1));
     CUDA_CHECK(cudaEventDestroy(r.ev0));
     CUDA_CHECK(cudaEventDestroy(r.ev1));
     write_locked(r);
@@ -106,7 +133,7 @@ inline void finish_locked(rec & r) {
 
 inline void resolve_ready_locked() {  // only spans whose end event already fired; never waits
     auto & s = sink();
-    while (!s.pending.empty() && s.pending.front().ended && cudaEventQuery(s.pending.front().ev1) == cudaSuccess) {
+    while (!s.pending.empty() && s.pending.front().ended && query(s.pending.front().ev1) == cudaSuccess) {
         finish_locked(s.pending.front());
         s.pending.pop_front();
     }
@@ -144,8 +171,8 @@ inline rec * begin(bool active, cudaStream_t stream, const char * op, const char
     r.a = a;
     r.b = b;
     r.c = c;
-    CUDA_CHECK(cudaEventCreate(&r.ev0));
-    CUDA_CHECK(cudaEventCreate(&r.ev1));
+    CUDA_CHECK(cudaEventCreateWithFlags(&r.ev0, 0));  // 0 = default, timing enabled
+    CUDA_CHECK(cudaEventCreateWithFlags(&r.ev1, 0));
     CUDA_CHECK(cudaEventRecord(r.ev0, stream));
     r.cpu0 = now_ns();
     return &r;
@@ -190,6 +217,7 @@ inline void close_and_report() {
                   (unsigned long long) s.rows, s.cpu_ms, s.gpu_ms, cfg().path.c_str());
 }
 
+@@CRASH_BLOCK@@
 // Graph capture/replay evidence: logged per capture and per replay when GGML_CUDA_GRAPH_TRACE is set.
 inline void graph_note(const char * what, const void * key, const void * instance, uint64_t n) {
     if (!cfg().graph_log) {
@@ -203,6 +231,8 @@ inline void graph_note(const char * what, const void * key, const void * instanc
 // ---- end M01-PERF op trace ----
 '''
 
+CRASH_BLOCK = (Path(__file__).with_name("optrace_crash.inc")).read_text(encoding="utf-8")  # verbatim
+BLOCK = BLOCK.replace("@@CRASH_BLOCK@@", CRASH_BLOCK)
 ANCHOR = 'static_assert(sizeof(half) == sizeof(ggml_fp16_t), "wrong fp16 size");\n'
 assert s.count(ANCHOR) == 1
 s = s.replace(ANCHOR, BLOCK + "\n" + ANCHOR)
@@ -244,7 +274,7 @@ rep('''        // Launch graph
 rep('''    ggml_cuda_graph_evaluate_and_capture(cuda_ctx, cgraph, use_cuda_graph, cuda_graph_update_required, graph_key);
 
     return GGML_STATUS_SUCCESS;
-''', '''    optrace::rec * optrace_call = optrace::begin(!cuda_graph_update_required, cuda_ctx->stream(), "CALL", cgraph->name,
+''', '''    optrace::rec * optrace_call = optrace::begin(!cuda_graph_update_required, cuda_ctx->stream(), "CALL", "",
                                                  cgraph->n_nodes, use_cuda_graph, cuda_graph_update_required);
     ggml_cuda_graph_evaluate_and_capture(cuda_ctx, cgraph, use_cuda_graph, cuda_graph_update_required, graph_key);
     optrace::end(optrace_call, cuda_ctx->stream());

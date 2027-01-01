@@ -1,0 +1,86 @@
+{
+  "collected": "2027-01-01 (local, UTC+8)",
+  "note": "Sanitized. No user paths, serials or account data. Items marked 'not verified' were not independently checked.",
+  "machine": {
+    "vendor": "ASUS",
+    "model": "ProArt PX13 HN7306EA",
+    "baseboard": "HN7306EA",
+    "bios": "HN7306EA.310",
+    "bios_date": "2026-07-08"
+  },
+  "cpu": {
+    "name": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "cores": 16,
+    "threads": 32,
+    "max_clock_mhz": 3000
+  },
+  "memory": {
+    "modules": "4 x 16 GiB LPDDR5X-8533 (Hynix)",
+    "usable_gib": 124
+  },
+  "gpu": {
+    "name": "AMD Radeon(TM) 8060S Graphics",
+    "pci": "VEN_1002 DEV_1586 SUBSYS_17141043",
+    "gcn": "gfx1151",
+    "compute_units": 20,
+    "engine_clock_mhz": 2900,
+    "memory_clock_mhz": 800,
+    "bus_width_bit": 512,
+    "l2_cache_bytes": 2097152,
+    "shared_mem_per_block": "64 KB",
+    "cooperative_launch": 0,
+    "is_integrated": 1,
+    "dedicated_vram_bytes_bios_uma": 4294967296,
+    "hip_total_global_mem": "98.92 GB",
+    "server_reported_total_mib": 80065,
+    "ggml_device_name": "ROCm0",
+    "ggml_device_type": "IGPU (prop.integrated=1 -> GGML_BACKEND_DEVICE_TYPE_IGPU)"
+  },
+  "os": {
+    "product": "Windows 11",
+    "display_version": "26H2",
+    "build": "26300.10251",
+    "amd_release_note_checkpoint": "25H2",
+    "difference": "OS is one feature update newer than the AMD checkpoint"
+  },
+  "driver": {
+    "package": "ASUS OEM display driver 25.20.32.06 (u0197030.inf, 2025-12-15)",
+    "driver_version": "32.0.22032.6002",
+    "amd_software_checkpoint": "26.11.2",
+    "difference": "OEM driver, not the AMD Software release-note build",
+    "system32_amdhip64_7_dll": "10.0.3661.0 (this is the HIP runtime actually loaded at run time)",
+    "system32_amdhip64_6_dll": "10.0.3661.0"
+  },
+  "power": {
+    "plan": "Performance (ASUS GUID 6fecc5ae-f350-48a5-b669-b472cb895ccf)",
+    "ac": true,
+    "battery_pct": 100
+  },
+  "sdk": {
+    "distribution": "therock-dist-windows-gfx1151-10.2.0.tar.gz",
+    "source": "https://stable.repo.amd.com/rocm/core/tarball/",
+    "bytes": 2232706879,
+    "sha256": "aced4ff1733a08992140de463276512b27fb4ec0d4602a5e50e91fabd36df109",
+    "official_checksum": "none published next to the tarball (index lists the file only)",
+    "hip_packaging_version": "7.17.26434-2a0e6e6771 (HIP cmake package version inside the ROCm 10.2.0 dist)",
+    "clang": "AMD clang 24.0.0git (ROCm llvm-project bdc35841c97ff51400273b91d7bc05c96e19c2d9), target x86_64-pc-windows-msvc",
+    "hipblas_dll": "3.8.0.0",
+    "rocblas_dll": "5.8.0.0",
+    "sdk_amdhip64_7_dll": "10.0.3686.0 (not loaded: System32 precedes PATH in the DLL search order)",
+    "device_library": "lib/llvm/amdgcn/bitcode (oclc_isa_version_1151.bc, oclc_abi_version_600.bc)"
+  },
+  "toolchain": {
+    "msvc": "14.44.35207 (VS 2022 Build Tools, vcvars64)",
+    "windows_sdk": "10.0.26100.0",
+    "cmake": "4.4.4",
+    "ninja": "1.13.2",
+    "python": "3.13.13",
+    "node": "v24.16.0",
+    "linker": "lld-link (SDK)"
+  },
+  "model": {
+    "engine": "OpenBMB/llama.cpp-omni de250a94fbeb31711891e702b12963002bf676a7",
+    "weights": "MiniCPM-o-5_5-Q4_K_M.gguf + 9 O5 components (10/10 sha256 verified per upstream.json)",
+    "detected": "model version MiniCPM-o-5_5 (detected), 19.70 GiB weights, 34659988096 params"
+  }
+}
