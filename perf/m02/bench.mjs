@@ -47,7 +47,15 @@ export function wavToFloat32(wav){
 // (reference-voice segments for FC) and the plain-mode shim (system_prompt + voice) for chat.
 // slices: the Desktop client sends no max_slice_nums (the engine then uses 1 = the 448x448 thumbnail,
 // 64 vision tokens). The Mac reference sends 2 (203 vision tokens); M02_BENCH_SLICES reproduces it.
-export function desktopInit(fc,{work,manifest,wav,slices}){
+// parity: a MAC_PARITY scene ({segments, tools, max_slice_nums}) reproduces the Anionex benchmark's
+// session.init (no protocol_version, no decoding policy, no reference voice) instead of the Desktop's.
+export function desktopInit(fc,{work,manifest,wav,slices,parity}){
+  if(parity){
+    const voice={source:'base64',format:'wav',data:wav};
+    if(fc)return {type:'session.init',payload:{fc_duplex:true,generate_audio:true,max_slice_nums:parity.max_slice_nums,
+      system:{segments:parity.segments,tools:parity.tools}}};
+    return {type:'session.init',payload:{system_prompt:parity.plainSystemPrompt,fc_duplex:false,use_tts:true,max_slice_nums:parity.max_slice_nums}};
+  }
   const voice={source:'base64',format:'wav',data:wav};
   const base={protocol_version:'5',input_mode:'omni',mode:'full_duplex',fc_duplex:fc,generate_audio:true,tts_prompt_audio:voice};
   if(slices)base.max_slice_nums=slices;
@@ -69,7 +77,7 @@ const rms=b64=>{
 };
 
 export async function replaySession({work,manifest,inputs,reference,fc,Socket=WebSocket,interval=1000,drain=5000,
-  quiet=10000,port=Number(process.env.M02_BENCH_PORT)||19295,maxEvents=20000,slices=0}){
+  quiet=10000,port=Number(process.env.M02_BENCH_PORT)||19295,maxEvents=20000,slices=0,parity=null}){
   const origin=performance.now(),clock=()=>performance.now()-origin;
   const socket=new Socket('ws://127.0.0.1:'+port+'/backend');
   const trace=startTrace(work,manifest);
@@ -104,7 +112,7 @@ export async function replaySession({work,manifest,inputs,reference,fc,Socket=We
     };
     timer=setTimeout(()=>finish(Error('init timeout')),300000);
     const frames=inputs.map(u=>JSON.stringify({type:'input.append',input:u}));
-    socket.onopen=()=>{try{socket.send(JSON.stringify(desktopInit(fc,{work,manifest,wav:reference,slices})));}catch(e){finish(e);}};
+    socket.onopen=()=>{try{socket.send(JSON.stringify(desktopInit(fc,{work,manifest,wav:reference,slices,parity})));}catch(e){finish(e);}};
     socket.onerror=()=>finish(Error('bench socket error'));
     socket.onclose=()=>finish(Error('connection closed without session.closed'));
     socket.onmessage=({data})=>{
@@ -161,10 +169,18 @@ export async function replaySession({work,manifest,inputs,reference,fc,Socket=We
   });
 }
 
+// --work mac:<scene> loads a MAC_PARITY scene from perf/m02/parity/<scene>.json; anything else is a work id.
+export function readScene(id){
+  const parity=id.startsWith('mac:')?JSON.parse(fs.readFileSync(join(root,'perf/m02/parity',id.slice(4)+'.json'),'utf8')):null;
+  if(parity)return {work:{prompt:'',tool:null,parity:true},manifest:{tools:parity.tools},parity};
+  const {work,manifest}=readWork(id);
+  return {work,manifest,parity:null};
+}
+
 async function main(){
   const [folder,id,mode,warm,reps,interval]=process.argv.slice(2);
   if(!(mode in MODES))throw Error('mode must be chat or agent');
-  const {work,manifest}=readWork(id);
+  const {work,manifest,parity}=readScene(id);
   const reference=fs.readFileSync(join(root,'.local/engine/tools/omni/assets/default_ref_audio/default_ref_audio.wav'));
   if(reference.toString('ascii',0,4)!=='RIFF')throw Error('Reference audio required');
   const inputs=JSON.parse(fs.readFileSync(join(folder,'inputs.json'),'utf8'));
@@ -173,8 +189,8 @@ async function main(){
     let result;
     try{
       const slices=Number(process.env.M02_BENCH_SLICES)||0;
-      result={index:i,warmup:i<Number(warm),mode,completed:true,slices,...await replaySession({work,manifest,inputs,reference:reference.toString('base64'),
-        fc:MODES[mode],interval:Number(interval)||1000,slices})};
+      result={index:i,warmup:i<Number(warm),mode,completed:true,slices,parity:parity?parity.title:null,...await replaySession({work,manifest,inputs,reference:reference.toString('base64'),
+        fc:MODES[mode],interval:Number(interval)||1000,slices,parity})};
     }catch(err){result={index:i,warmup:i<Number(warm),mode,completed:false,failure:String(err.message).slice(0,160)};process.exitCode=1;}
     fs.writeFileSync(join(folder,`session-${mode}-${i}.json`),JSON.stringify(result,null,1));
     const {events,units,audio,tools,...brief}=result;

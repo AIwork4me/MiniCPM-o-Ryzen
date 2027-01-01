@@ -28,6 +28,10 @@ export function dist(xs) {
 
 export function startTrace(work,manifest) {
   const rows=new Map(), units=new Map(), calls=new Map();
+  // A manifest names one tool; a parity scene passes `tools` (OpenAI-style function definitions),
+  // each handled by the scene registry entry of the same name.
+  const allowed=new Set((manifest.tools||[]).map(t=>t.function?.name??t.name).filter(Boolean));
+  if(manifest.name)allowed.add(manifest.name);
   const issues=[], audio=[];
   let state, firstSend;
   function sent(input,now,scheduled) {
@@ -74,13 +78,15 @@ export function startTrace(work,manifest) {
     } else if(e.type==='response.tool_call.done') {
       const id=e.tool_call_id;
       if(!id || calls.has(id))throw Error('bad tool id');
-      const c={unit:idx,received_ms:now,ok:false,ack_ms:null};
+      const c={unit:idx,name:e.call.name,received_ms:now,ok:false,ack_ms:null};
       calls.set(id,c);
       let content='Invalid tool or arguments';
       try {
-        if(e.error || e.call?.name!==manifest.name || !e.call.arguments)throw Error();
+        if(e.error || !allowed.has(e.call?.name) || !e.call.arguments)throw Error();
         const args=typeof e.call.arguments==='string'?JSON.parse(e.call.arguments):e.call.arguments;
-        const result=scenes[work.tool](state,args);
+        const handler=scenes[e.call.name]??scenes[work.tool];
+        if(!handler)throw Error('no scene for '+e.call.name);
+        const result=handler(state,args);
         state=result.state;
         c.ok=true;
         c.args=args;
