@@ -34,6 +34,7 @@ static double now_ms() {
 }
 
 int main(int argc, char ** argv) {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);  // a crash must not swallow the lines printed so far
     const size_t mib = argc > 1 ? (size_t) std::atoi(argv[1]) : 1024;
     const size_t bytes = mib << 20;
     const size_t n4 = bytes / sizeof(float4);
@@ -65,8 +66,10 @@ int main(int argc, char ** argv) {
         const size_t n = kb << 10;
         auto small = [&](hipMemcpyKind k) {
             const double t0 = now_ms();
-            for (int r = 0; r < 200; ++r) { CK(k == hipMemcpyHostToDevice ? hipMemcpy(b, h, n, k) : hipMemcpy(h, a, n, k)); }
-            CK(hipDeviceSynchronize());
+            for (int r = 0; r < 200; ++r) {
+                if ((k == hipMemcpyHostToDevice ? hipMemcpy(b, h, n, k) : hipMemcpy(h, a, n, k)) != hipSuccess) return 0.0;
+            }
+            hipDeviceSynchronize();
             return (now_ms() - t0) / 200;
         };
         std::printf("small %-6zu KiB  H2D %7.3f ms  D2H %7.3f ms\n", kb, small(hipMemcpyHostToDevice), small(hipMemcpyDeviceToHost));

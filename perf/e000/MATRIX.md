@@ -54,6 +54,32 @@
 4. 模型工具调用按动作命名（`<function name="seen">`）是作品提示词措辞所致；明确函数名后回执全部有效（001：5/5，002：3/3）。
 5. 上游协议：`response.unit.metrics.unit_index` 比提交序号落后 1，首单元无 metrics（每次回放 issues 中 `metrics_unit_index_mismatch` 计数 = 单元数 − 1）。
 
+## 性能剖析（op-trace 构建，R1，无调试器）
+
+`hip-trace`（stock + `perf/op-trace.patch`，逐算子 HIP 事件）跑 S3，`optrace.csv` 给出一个用户单元的 GPU 时间：
+
+| 片段 | GPU 时间 | 说明 |
+| --- | --- | --- |
+| 81 token 融合预填充 | ≈1027 ms | `MUL_MAT_ID`（MoE gate/up/down）≈700 ms，占 68%；其余注意力/线性注意力/稠密层 ≈330 ms。引擎 `[prof]` 的 prefill 值只是异步提交时间（≈20 ms），不代表 GPU 时间 |
+| 首个解码步 | ≈131 ms（eager） | 本单元图属性变化后先走一次 eager |
+| 重新捕获图 | ≈140 ms（CPU） | 捕获期间无算子事件 |
+| 后续解码步 | ≈80–90 ms/步 | 931 个算子走图回放；MoE 解码只占 ≈8 ms/步 |
+| 视觉 VPM | ≈315 ms | 与 APM（≈140 ms）并行 |
+
+因此 "spoken 3 token ≈1.25 s" 主要是等待异步预填充完成 + eager 步 + 捕获，而不是三个 token 的解码本身。冷启动的 36 s 权重加载是 288 次大张量（20.3 GiB）同步 H2D 拷贝的 CPU 侧 28.3 s（≈0.72 GB/s），设备侧仅 ≈1 s。独立 HIP 探针：2 GiB D2D memcpy ≈48 ms（≈90 GB/s 双向流量），自定义 kernel 在 hipcc/clang 单文件构建下启动即崩（栈对齐），未得到读写 kernel 的 roofline。
+
+单变量对照（hip-base + R1 + MTMD=ROCm0，同一 10 单元，各 1 次，无并行构建；[prof] 中位数）：
+
+| 实验 | spoken ms | non-spoken ms | VPM / APM ms | TTS talker ms | 会话 s（含同冷启动） | 结论 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 基线 | 1365 | 311 | 318 / 184 | 834 | 79.4 | — |
+| E1 `GGML_CUDA_FORCE_CUBLAS=ON`（hip-cublas） | 217（等待移入 prefill 1423） | 286 | 362 / 210 | 728 | 84.8 | **无收益**：prefill 变同步，每单元略差；MMQ 路径已优于 rocBLAS+反量化 |
+| E2 `GGML_CUDA_GRAPH_OPT=1`（多流图优化） | 1213（−11%） | 246（−21%） | 291 / 179 | **2704（+225%）** | 72.8 | 解码更快但 TTS 慢 3 倍，损害首音延迟，不采纳 |
+
+证据：[evidence/kernel-and-graph-toggles.json](evidence/kernel-and-graph-toggles.json)、[.prof.jsonl](evidence/kernel-and-graph-toggles.prof.jsonl)。
+
+发现的上游 HIP 遗漏：O5 的"按图结构缓存 CUDA Graph"（`omni_o5_enable_cuda_graph_variants`）只查注册名 `CUDA`，HIP 构建的注册名是 `ROCm`，因此 HIP 上从未启用，每次图切换都要付一次 eager + 捕获。[hip-graph-variants.patch](hip-graph-variants.patch) 补上 `ROCm` 回退（3 行）；构建用例 `apm-variants` = B0-fixed + 该补丁，对照待跑。
+
 ## 已排除（针对本次访问违例）
 
 - APM/VPM `std::async` 并发：S0 不运行编码器即崩溃；R1 下 S3 并发通过。encoder-order 串行对照的前提（S2 过、S3 不过）未出现，故未构建。
@@ -64,11 +90,11 @@
 ## 待验证 / 已知问题
 
 - **进程级正常退出**：会话级 `session.closed` 正常；但向进程发送真实 Ctrl+C（已验证送达）后 60 s 内不退出，需 TerminateProcess。原因未定位（停服监视线程或 `omni_free`）。
-- **吞吐**：每单元 `generate_ms` P50 2.2–2.8 s（P95 4.8–6.5 s）> 1 s 节拍，排队累积（`commit_ms` P50 ≈21 s）。LLM spoken 阶段 3 token ≈1.25 s，与 Graph/FA 开关无关；稳态 non-spoken ≈90 ms/token。需算子级剖析定位。
-- **冷启动**：LLM 权重加载 ≈36 s、其他初始化 ≈1 s、系统预填充 ≈5 s。
+- **吞吐**：每单元 `generate_ms` P50 2.2–2.8 s（P95 4.8–6.5 s）> 1 s 节拍，排队累积（`commit_ms` P50 ≈21 s）。热点已定位到 MoE 预填充 kernel（≈700 ms/单元）与每单元 eager+捕获（≈270 ms）；`apm-variants` 对照、MoE kernel 级优化尚未完成。
+- **冷启动**：LLM 权重加载 ≈36 s（主机侧同步拷贝瓶颈）、其他初始化 ≈1 s、系统预填充 ≈5 s。
 - TTS/Token2Wav：002 回放 11 段 24 kHz 音频共 12.36 s，RMS 0.059–0.109；语音内容质量未人工试听（WAV 留本机）。
-- op-trace 插桩：`resolve_all_locked()` 用副本 swap deque，使其他线程在 begin/end 间持有的 `rec*` 悬空；已改为 `std::list` 原地删除并在流捕获期跳过，重建后复测。
-- projector-igpu 单变量尚未在干净机器复测。
+- 长时间运行（≥10 分钟）稳定性尚未执行；projector-igpu 单变量尚未在干净机器复测。
+- op-trace 插桩竞态已修（见上），trace 构建可正常运行；探针 kernel 启动崩溃未解。
 
 ## 复现
 

@@ -1,0 +1,14 @@
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index 5abce0f..0dbc8d5 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -6407,6 +6407,9 @@ static void omni_o5_enable_cuda_graph_variants() {
+         return;
+     }
+     ggml_backend_reg_t reg = ggml_backend_reg_by_name("CUDA");
++    if (reg == nullptr) {
++        reg = ggml_backend_reg_by_name("ROCm");  // HIP builds register the same backend as ROCm
++    }
+     if (reg == nullptr) {
+         return;
+     }
