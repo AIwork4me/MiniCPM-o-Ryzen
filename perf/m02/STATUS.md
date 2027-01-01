@@ -64,7 +64,7 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 
 1. E000 探针配置 ≠ 用户真实 Desktop 配置 → 已改为 Desktop 口径重测。
 2. 桌面客户端 fc 固定开启 → 已加模式选择；plain 模式以排队延迟代替丢单元。
-3. 引擎 `fc_mode` 变化触发整模型重载 → 产品上按模式常驻；上游改进候选。
+3. 引擎 `fc_mode` 变化触发整模型重载（≈40 s）→ **根因已定位**：`create_session_octx` 在仅 `fc_mode` 不同时仍走 `omni_free` + `omni_init`，`shared_models` 最后一个引用被释放，19.7 GiB 权重整个重载；日志显示真正建会话上下文只需 ≈1 s。引擎已有 `omni_init_from_models(shared_ptr<omni_models>, …, fc_mode)`，补丁 `fast-switch.patch`（用例 `m02-fastswitch`，基于 T03）在切换时跨过 free/init 继续持有权重集，只重建会话上下文（KV、采样器、FC 状态机、流水线都是新的，无残留）。构建中；`FASTSWITCH-agent-chat`/`chat-agent` 排在 pipeline4，目标是切换 ≤5 s。
 4. `WorkloadsSessionHost.exe`（Windows 自带）会短暂以 43–65% 占用一个 compute 引擎 → **已定性：它在 NPU（LUID `0x138e4`，仅 compute）上跑自己的模型，不在 8060S**（`evidence/npu/adapter-luid-mapping.json`）；与 GPU 共享内存带宽/功耗，属低等级污染。现在每轮按适配器记录外来负载（`load.json`），同适配器外来 ≥5% 或其他适配器 ≥20% 即判 INVALID。
 5. AMD 上游补丁不能直接 `git apply` 到 de250a94（上下文不同）→ 需手工移植（PR 39 仅 13 行，`expert_bounds`/`nchannels_y` 字段已存在）。
 6. `tests/scene.test.mjs` 绑定 8765，用户 Desktop 实例在用时无法运行（按约定不停他人进程）。

@@ -34,7 +34,9 @@ PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            "m02-attrib-b0":"m02/patches/apm-fix+metrics+attrib.patch","m02-attrib-g01":"m02/patches/apm-fix+g01+metrics+attrib.patch",
            # G10a: T03 plus rocWMMA flash attention (GGML_HIP_ROCWMMA_FATTN=ON): the stock build runs the O5
            # vision tower's flash attention in F32 without WMMA on gfx1151.
-           "m02-t03-wmma":"m02/patches/apm-fix+g01+metrics.patch"}
+           "m02-t03-wmma":"m02/patches/apm-fix+g01+metrics.patch",
+           # Phase 8: T03 plus a fast fc_mode switch (the loaded weights survive the rebuild of the session context).
+           "m02-fastswitch":"m02/patches/apm-fix+g01+metrics+fastswitch.patch"}
 CMAKE_EXTRA = {"m02-t03-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON"}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
