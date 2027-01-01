@@ -2,13 +2,13 @@
 
 把生活中的一个问题做成能现场验证的小应用，拍下模型如何回应，再用真实传播数据决定下一期。目标平台为 Windows x64、AMD Ryzen AI Max+ 395 / Max+ PRO 395 和 Radeon 8060S。此项目由社区独立开发。
 
-**当前状态**　[E000 实测](perf/e000/MATRIX.md)已在 Windows 和 Radeon 8060S 上完成 MiniCPM-o 5.5 引擎的音视频回放、工具调用与语音输出。CPM-o Desktop 源码版全流程和真人听感待 Windows 验收。
+**当前状态**　[E000 实测](perf/e000/MATRIX.md)已在 Windows 和 Radeon 8060S 上完成 MiniCPM-o 5.5 引擎的音视频回放、工具调用与语音输出。[Desktop 首次对话](reviews/m01-desktop-first.md)已在同一台机器上走通真实页面、本地推理、语音输出、工具调用与回执、会话释放；真人听感待本人体验。
 
 ## 先试 Desktop 本地对话
 
-已有 #8 的 B0-fixed 引擎和 #6 的 Desktop 源码时，按 [首次对话任务](missions/01-desktop-first.md) 编译桌面组件，运行 `python desktop_first.py --check` 和 `python desktop_first.py --smoke`。准备好后双击 [start-desktop.cmd](start-desktop.cmd)。它会打开上游 Desktop 网页、耗时卡和演示台。由本人接通麦克风和选择共享内容。Desktop 可在本机保存语音与转写。
+已有 #8 的 B0-fixed 引擎和 #6 的 Desktop 源码时，按 [首次对话任务](missions/01-desktop-first.md) 编译桌面组件，运行 `python desktop_first.py --check` 和 `python desktop_first.py --smoke`。准备好后双击 [start-desktop.cmd](start-desktop.cmd)。它会打开上游 Desktop 网页、耗时卡和演示台。由本人接通麦克风和选择共享内容。Desktop 可在本机保存语音与转写。关闭用 [stop-desktop.cmd](stop-desktop.cmd)，或在启动器窗口按 Ctrl+C。
 
-开场说“你好，能听见我吗？”听到回答后只共享耗时卡，试着把两倍说成三倍。合成测试、真人对话和可拍摄分别验收。
+开场说“你好，能听见我吗？”听到回答后只共享耗时卡，试着把两倍说成三倍。合成测试、真人对话和可拍摄分别验收。引擎每单元约 1.65 秒慢于 1 秒节拍时，上游适配器会丢弃排队的音频单元；短句、留停顿比连续长句更容易被听全。
 
 ## 先试作品，再装模型
 

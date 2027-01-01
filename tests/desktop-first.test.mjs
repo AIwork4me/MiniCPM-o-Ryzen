@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import fs from 'node:fs';
-import {localConfig,verifyAdmin,frames,signal,verdict} from '../scripts/desktop-first.mjs';
+import {localConfig,verifyAdmin,frames,signal,verdict,receipts} from '../scripts/desktop-first.mjs';
 import {once} from 'node:events';
 import {board,readWork} from '../scripts/board.mjs';
 
@@ -24,7 +24,8 @@ test('default Desktop profile uses local O5 and the reviewed dynamic tool',async
   assert.equal(config['o5-adapter'].backendWsUrl,'ws://127.0.0.1:8066/v1/realtime');
   assert.equal(config.interaction.profiles[0].mode,'frontend-only');
   assert.equal(config.interaction.profiles[0].taskPrompt,work.prompt);
-  assert.deepEqual(config.tools.switchOverrides.check_speed,{frontend:true,background:false,skill:false});
+  // frontend-only drops a dynamic tool unless the brain gate can resolve it: background must stay on.
+  assert.deepEqual(config.tools.switchOverrides.check_speed,{frontend:true,background:true,skill:false});
   await verifyAdmin(admin(config));
 });
 
@@ -63,6 +64,21 @@ test('audio energy, board and Desktop completion are independent gates',()=>{
   }
   assert.ok(!verdict(stats,calls.slice().reverse()));
   assert.ok(!verdict(stats,[...calls,calls[0]]));
+});
+
+test('desktop-surface tool receipts come from the bridge metric, not the coding-only frame',async()=>{
+  const calls=[
+    {refId:'a',payload:{name:'check_speed',status:'ok'}},
+    {refId:'a',payload:{name:'check_speed',status:'ok'}}, // same call seen on a later poll
+    {refId:'b',payload:{name:'check_speed',status:'error'}},
+    {refId:'c',payload:{name:'calculate',status:'ok'}}, // another tool, not counted
+  ];
+  const request=async url=>{
+    if(url.startsWith('/metrics/events?kind=tool_call_ms'))return calls;
+    assert.equal(url,'/metrics/events?kind=unit_dropped&limit=500');
+    return [{},{},{}];
+  };
+  assert.deepEqual(await receipts(request,'check_speed'),{completedTools:1,failedTools:1,dropped:3});
 });
 
 test('the screen-share card reveals only one after-time at once',()=>{

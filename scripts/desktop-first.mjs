@@ -24,7 +24,10 @@ export function localConfig(){
     interaction:{sessionOpenerEnabled:false,profiles:[
       {name:'full',mode:'frontend-only',frontendTools:[tool],taskPrompt:work.prompt}]},
     'tool-registry':{autoApprove:false},
-    tools:{switchOverrides:{[tool]:{frontend:true,background:false,skill:false}}}
+    // frontend-only keeps a dynamic tool only if profile.frontendTools resolves it through the brain
+    // tool table, and that gate answers "disabled" while the background layer is off. The backend
+    // itself stays hard-disabled by the profile, so this switch only admits the name.
+    tools:{switchOverrides:{[tool]:{frontend:true,background:true,skill:false}}}
   };
 }
 
@@ -82,10 +85,21 @@ export function verdict(stats,events){
     equal(events.map(e=>e.event),work.demo);
 }
 
+// Desktop-surface sessions never receive foreground.tool (that frame is coding-only). The
+// completion receipt is the bridge's own tool_call_ms metric; unit_dropped is the adapter
+// dropping queued audio whenever the engine commits slower than the 1 s browser cadence.
+export async function receipts(request,name){
+  const tools=await request('/metrics/events?kind=tool_call_ms&limit=500');
+  const mine=tools.filter(e=>e.payload?.name===name);
+  return {completedTools:new Set(mine.filter(e=>e.payload.status==='ok').map(e=>e.refId)).size,
+    failedTools:mine.filter(e=>e.payload.status==='error').length,
+    dropped:(await request('/metrics/events?kind=unit_dropped&limit=500')).length};
+}
+
 export async function smoke(packet,events,stats){
   check(packet.length===19,'Expected 002-speed-main');
   const ws=new WebSocket('ws://127.0.0.1:46300/ws/interaction');
-  const completed=new Set(), ticks=new Set();
+  const ticks=new Set();
   const send=e=>ws.send(JSON.stringify(e));
   let error,ending=false,active=false;
   ws.onerror=()=>{error=Error('Desktop interaction socket failed');};
@@ -105,10 +119,6 @@ export async function smoke(packet,events,stats){
       }
       if(e.type==='unit.tick' && Number.isInteger(e.unitIndex))stats.ticks=ticks.add(e.unitIndex).size;
       if(e.type==='audio.out' && stats.sent>0 && signal(e.pcm))stats.nonSilent++;
-      if(e.type==='foreground.tool' && e.name===tool){
-        if(e.status==='done')stats.completedTools=completed.add(e.toolCallId).size;
-        if(['failed','aborted'].includes(e.status))stats.failedTools++;
-      }
     }catch(err){error=err;}
   };
   async function until(predicate,seconds,label){
@@ -127,7 +137,17 @@ export async function smoke(packet,events,stats){
       for(const frame of frames(unit,i))send(frame);
       stats.sent++;
     }
-    await until(()=>verdict(stats,events),120,'19 ticks, non-silent audio and three correct tool calls');
+    // Late tool results keep arriving after the last input; poll the Desktop's own receipts.
+    const limit=performance.now()+120*1000;
+    while(!error && performance.now()<limit){
+      Object.assign(stats,await receipts(api,tool));
+      if(verdict(stats,events))break;
+      await delay(2000);
+    }
+    if(error)throw error;
+    Object.assign(stats,await receipts(api,tool));
+    const passed=verdict(stats,events);
+    if(!passed)stats.shortfall=`${stats.completedTools} completed check_speed receipts, ${stats.dropped} units dropped; need three correct calls`;
     // Keep consuming late events; reject extra calls even during shutdown.
     await delay(2000);
     ending=true;
@@ -139,7 +159,8 @@ export async function smoke(packet,events,stats){
     }
     if(error)throw error;
     check(stats.released,'Desktop did not release the session');
-    check(verdict(stats,events),'Final results changed');
+    check(verdict(stats,events)===passed,'Final results changed');
+    check(passed,stats.shortfall);
   }finally{ws.close();}
 }
 
@@ -155,9 +176,12 @@ function prepare(run){
   fs.writeFileSync(join(dir,'entry.mjs'),entry,{flag:'wx'});
   write(join(dir,'manifest.json'),manifest);
   write(join(run,'config.json'),localConfig());
+  // Each run gets a fresh data directory, so the recording plugin's ASR auto-download would
+  // fetch ~330 MB of sherpa-onnx models from a public CDN on every launch. Upstream's own
+  // process switch turns it off; the voice loop never depends on that transcription.
   Object.assign(process.env,{CPM_CONFIG_FILE:join(run,'config.json'),CPM_DATA_DIR:join(run,'data'),
     CPM_DYNAMIC_TOOLS_DIR:join(run,'tools'),RYZEN_STUDIO_TOKEN:randomBytes(32).toString('hex'),
-    CPM_BIND_HOST:'127.0.0.1',CPM_ALLOWED_HOSTS:'127.0.0.1:46300,127.0.0.1:8066'});
+    CPM_BIND_HOST:'127.0.0.1',CPM_ALLOWED_HOSTS:'127.0.0.1:46300,127.0.0.1:8066',CPM_ASR_AUTO_DOWNLOAD:'0'});
 }
 
 async function main(){
@@ -190,7 +214,7 @@ async function main(){
     write(join(run,'ready.json'),{mode,adminWeb:true,localConfig:true,toolActive:true,humanVerified:false});
     if(mode==='live')await stopped;
     else {
-      const stats={ready:false,sent:0,ticks:0,nonSilent:0,completedTools:0,failedTools:0,passed:false};
+      const stats={ready:false,sent:0,ticks:0,nonSilent:0,completedTools:0,failedTools:0,dropped:0,passed:false};
       try{
         await Promise.race([smoke(read(join(run,'packet.json')),events,stats),
           stopped.then(()=>{throw Error('Launcher stopped');})]);

@@ -16,6 +16,7 @@ BUILD = Path("perf/hip-apm-fix")
 HOST = "127.0.0.1"
 PORTS = (19095, 8066, 46300, 8765)
 BLAS = ("rocblas.dll", "hipblas.dll")
+CURRENT = r.HOME / "first" / "current.json"
 
 
 def read(path):
@@ -49,6 +50,9 @@ def verify_build(home):
     exe = build / "bin/llama-omni-server.exe"
     src = home / "perf/src-apm-fix"
     chain = perf.patches("apm-fix")
+    targets = [item.split("=", 1)[1] for item in ident["options"] if item.startswith("-DGPU_TARGETS=")]
+    if len(targets) != 1 or ";" in targets[0]:
+        raise ValueError("B0-fixed build must target one GPU architecture")
     if (len(chain) != 2 or ident["engine"] != r.LOCK["engine"] or
             r.git(src, "rev-parse", "HEAD") != ident["engine"] or
             r.git(src, "diff", "--numstat", "HEAD") != perf.expected_numstat(chain).strip() or
@@ -58,10 +62,10 @@ def verify_build(home):
         raise ValueError("B0-fixed source, SDK or build differs from E000 manifests")
     for patch in reversed(chain):
         r.run(["git", "apply", "--reverse", "--check", patch], src)
-    return sdk, src, build
+    return sdk, src, build, targets[0]
 
 
-def verify_runtime(app, sdk, names):
+def verify_runtime(app, sdk, names, gfx):
     if {p.name.lower() for p in app.iterdir() if p.suffix.lower() == ".dll"} != set(names):
         raise ValueError("Require exactly the three R1 runtime DLLs next to the executable")
     for name in names:
@@ -72,8 +76,12 @@ def verify_runtime(app, sdk, names):
     for name in BLAS:
         if not (sdk / "bin" / name).is_file():
             raise FileNotFoundError("Incomplete SDK under bin: " + name)
-    if not any((sdk / part / "rocblas/library/TensileLibrary.dat").is_file() for part in ("bin", "lib")):
-        raise FileNotFoundError("Missing SDK rocblas/library/TensileLibrary.dat")
+    # rocBLAS reads its kernel tables from rocblas/library beside rocblas.dll: one
+    # TensileLibrary.dat, or the lazy per-architecture files that gfx-only SDKs ship.
+    library = sdk / "bin/rocblas/library"
+    if not ((library / "TensileLibrary.dat").is_file() or
+            (library / gfx / f"TensileLibrary_lazy_{gfx}.dat").is_file()):
+        raise FileNotFoundError(f"Missing SDK rocblas/library Tensile data for {gfx}")
 
 
 def verify_loaded(proc, app, sdk, names):
@@ -111,6 +119,26 @@ def node_env():
     return {k: os.environ[k] for k in keep.split() if k in os.environ}
 
 
+def stop(e):
+    """Stop the launcher recorded in current.json, but only once its PIDs still own the ports."""
+    if not CURRENT.is_file():
+        print("No launcher run recorded. Nothing to stop.")
+        return
+    run = read(CURRENT)
+    if e.listeners(PORTS[0]) != [run["engine"]] or e.listeners(PORTS[2]) != [run["ui"]]:
+        raise RuntimeError("Recorded PIDs no longer own the engine/Desktop ports. No process stopped.")
+    # Console Ctrl+C is not reliable here: a launcher started from an agent harness inherits the
+    # "ignore Ctrl+C" flag. The launcher polls for this marker and runs its own shutdown instead.
+    perf.write(CURRENT.parent / run["folder"] / "stop", {"pid": os.getpid(), "at": time.time_ns()})
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and any(e.listeners(port) for port in PORTS):
+        time.sleep(0.5)
+    left = [port for port in PORTS if e.listeners(port)]
+    if left:
+        raise RuntimeError(f"Launcher did not stop within 30 s; still listening: {left}. Close its window.")
+    print("Launcher stopped. Ports", PORTS, "released.")
+
+
 def serve(args, e, node, desk, sdk, src, app, models, voice, folder):
     cmd = e.command(app, models, PORTS[0], [])
     env = e.child_env(sdk, [], node_env())
@@ -125,9 +153,12 @@ def serve(args, e, node, desk, sdk, src, app, models, voice, folder):
             ui = sp.Popen([node, r.ROOT / "scripts/desktop-first.mjs", folder, voice,
                            "smoke" if args.smoke else "live"], env=node_env(), cwd=desk, stdin=sp.PIPE,
                           stdout=ui_log, stderr=sp.STDOUT, creationflags=sp.CREATE_NEW_PROCESS_GROUP)
+            perf.write(CURRENT, {"launcher": os.getpid(), "engine": proc.pid, "ui": ui.pid, "folder": folder.name})
             opened = False
             start = time.monotonic()
             while ui.poll() is None:
+                if (folder / "stop").is_file():
+                    raise KeyboardInterrupt  # --stop asked; the finally below shuts everything down
                 proc.pump(0.3)
                 if proc.exit is not None:
                     raise RuntimeError(f"Engine exited with code {proc.exit}")
@@ -169,6 +200,8 @@ def serve(args, e, node, desk, sdk, src, app, models, voice, folder):
                         ui.wait(10)
             finally:
                 proc.terminate()
+                if CURRENT.is_file() and read(CURRENT).get("folder") == folder.name:
+                    CURRENT.unlink()
 
 
 def main():
@@ -180,10 +213,14 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Verify inputs and stage R1 without starting services")
     mode.add_argument("--smoke", action="store_true", help="Test synthetic 002 via Desktop, then exit")
+    mode.add_argument("--stop", action="store_true", help="Stop the launcher run recorded in .local/first/current.json")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Use native Windows x64 with the E000 B0-fixed build")
     from perf.e000 import run_e000 as e
+    if args.stop:
+        stop(e)
+        return
     homes = [Path(line[9:]) / ".local" for line in r.git(r.ROOT, "worktree", "list", "--porcelain").splitlines()
              if line.startswith("worktree ")]
     home = locate(args.perf_home, homes, BUILD / "studio-exe.json", "--perf-home")
@@ -192,14 +229,14 @@ def main():
     node = shutil.which("node.exe")
     if not node or int(sp.check_output([node, "-p", "process.versions.node.split('.')[0]"])) < 22:
         raise ValueError("Use the Node 22.23.3 / 24.x installation used to build Desktop")
-    sdk, src, build = verify_build(home)
+    sdk, src, build, gfx = verify_build(home)
     voice = home / "engine/tools/omni/assets/default_ref_audio/default_ref_audio.wav"
     if not voice.is_file():
         raise FileNotFoundError(voice)
     models = (args.models or home / "models").resolve()
     r.weights(models, "modelscope", False)
     app, _ = e.stage_runtime("R1", build, sdk)
-    verify_runtime(app, sdk, e.RUNTIME_DLLS)
+    verify_runtime(app, sdk, e.RUNTIME_DLLS, gfx)
     if any(e.listeners(port) for port in PORTS):
         raise RuntimeError(f"One of {PORTS} is busy. No existing process stopped.")
     if args.check:

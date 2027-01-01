@@ -32,18 +32,26 @@ class DesktopFirst(unittest.TestCase):
         self.assertEqual(d.locate(self.app, paths, "amd_comgr.dll", "--a"), self.app.resolve())
 
     def test_r1_never_relocates_blas(self):
-        d.verify_runtime(self.app, self.sdk, self.names)
+        d.verify_runtime(self.app, self.sdk, self.names, "gfx1151")
         (self.app / "rocBLAS.DLL").touch()
         with self.assertRaisesRegex(ValueError, "exactly"):
-            d.verify_runtime(self.app, self.sdk, self.names)
+            d.verify_runtime(self.app, self.sdk, self.names, "gfx1151")
 
     def test_sdk_changed_or_missing_data(self):
-        (self.sdk / "bin/rocblas/library/TensileLibrary.dat").unlink()
+        legacy = self.sdk / "bin/rocblas/library/TensileLibrary.dat"
+        legacy.unlink()
+        # gfx-only SDKs ship the lazy per-architecture tables rocBLAS 5.x loads instead.
         with self.assertRaises(FileNotFoundError):
-            d.verify_runtime(self.app, self.sdk, self.names)
+            d.verify_runtime(self.app, self.sdk, self.names, "gfx1151")
+        lazy = self.sdk / "bin/rocblas/library/gfx1151/TensileLibrary_lazy_gfx1151.dat"
+        lazy.parent.mkdir(parents=True)
+        lazy.write_bytes(b"fixture")
+        d.verify_runtime(self.app, self.sdk, self.names, "gfx1151")
+        with self.assertRaisesRegex(FileNotFoundError, "gfx1103"):
+            d.verify_runtime(self.app, self.sdk, self.names, "gfx1103")
         (self.app / "amdhip64_7.dll").write_bytes(b"driver")
         with self.assertRaisesRegex(ValueError, "differs"):
-            d.verify_runtime(self.app, self.sdk, self.names)
+            d.verify_runtime(self.app, self.sdk, self.names, "gfx1151")
 
     def test_loaded_modules_must_come_from_right_paths(self):
         modules = [(0, 0, self.app / name) for name in self.names]
@@ -65,3 +73,33 @@ class DesktopFirst(unittest.TestCase):
         (self.root / "manifest.json").write_text(json.dumps({"fixture": "other"}))
         with self.assertRaisesRegex(ValueError, "synthetic"):
             d.packet(self.root)
+
+    def test_stop_signals_only_recorded_port_owners(self):
+        current = self.root / "current.json"
+        record = {"launcher": 1, "engine": 2, "ui": 3, "folder": "x"}
+        marker = current.parent / "x" / "stop"
+        owners, honours = {}, {"marker": False}
+
+        def listeners(port):
+            if honours["marker"] and marker.is_file():
+                owners.clear()  # the launcher saw the marker and released its services
+            return owners.get(port, [])
+
+        e = SimpleNamespace(listeners=listeners)
+        with patch.object(d, "CURRENT", current):
+            d.stop(e)  # nothing recorded: nothing is written or signalled
+            self.assertFalse(marker.exists())
+            current.write_text(json.dumps(record))
+            owners.update({19095: [99], 46300: [3]})
+            with self.assertRaisesRegex(RuntimeError, "no longer own"):
+                d.stop(e)
+            self.assertFalse(marker.exists())
+            owners[19095] = [2]
+            honours["marker"] = True
+            d.stop(e)
+            self.assertTrue(marker.exists())
+            honours["marker"] = False
+            owners.update({19095: [2], 46300: [3]})
+            with patch.object(d.time, "monotonic", side_effect=[0, 0, 31]), patch.object(d.time, "sleep"):
+                with self.assertRaisesRegex(RuntimeError, "did not stop"):
+                    d.stop(e)
