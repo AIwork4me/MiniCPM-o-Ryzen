@@ -38,7 +38,9 @@ PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            # Phase 8: T03 plus a fast fc_mode switch (the loaded weights survive the rebuild of the session context).
            "m02-fastswitch":"m02/patches/apm-fix+g01+metrics+fastswitch.patch",
            # Phase 2 G02: compacted MoE tiling (AMD PR 63, hand port fe58a4a) on G01, with the metrics fix.
-           "m02-g01-g02":"m02/patches/apm-fix+g01+g02+metrics.patch"}
+           "m02-g01-g02":"m02/patches/apm-fix+g01+g02+metrics.patch",
+           # Phase 3 decode A/B on one binary: GGML_M02_MMVQ_OFF=1 routes small batches through MMQ.
+           "m02-t03-knobs":"m02/patches/apm-fix+g01+metrics+knobs.patch"}
 CMAKE_EXTRA = {"m02-t03-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON"}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.

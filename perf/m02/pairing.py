@@ -62,17 +62,29 @@ def contract(folder, mode):
 SAME = ("input_sha256", "input_ids", "work", "reference_sha256", "bench_sha256", "fc_bench_sha256", "command", "toggles")
 
 
-def pair_runs(baseline, candidate, mode):
-    """Returns dict(ok, mismatches, warnings, pairs, failed, alternating). baseline/candidate: lists of folders."""
+def pair_runs(baseline, candidate, mode, variable_toggle=None):
+    """Returns dict(ok, mismatches, warnings, pairs, failed, alternating). baseline/candidate: lists of
+    folders. variable_toggle: the one environment key that is the variable under test (an A/B on one
+    binary, e.g. GGML_M02_MMVQ_OFF); it may differ and is reported as the variable."""
     bases = [contract(Path(f), mode) for f in baseline]
     cands = [contract(Path(f), mode) for f in candidate]
     out = {"mode": mode, "mismatches": [], "warnings": [], "pairs": [], "failed": [], "ok": True}
     ref = bases[0]
+    def same_value(c, key):
+        if key == "toggles" and variable_toggle:
+            # drop the variable under test from the comparison; every other toggle must still match
+            return {k: v for k, v in (c[key] or {}).items() if k != variable_toggle}
+        return c[key]
     for side in ("baseline", "candidate"):
         for c in (bases if side == "baseline" else cands):
             for key in SAME:
-                if c[key] != ref[key]:
+                if same_value(c, key) != same_value(ref, key):
                     out["mismatches"].append(f"{key}: {c['folder']}={_short(c[key])} vs {ref['folder']}={_short(ref[key])}")
+    if variable_toggle:
+        values = {side: [(c["toggles"] or {}).get(variable_toggle) for c in cs] for side, cs in (("baseline", bases), ("candidate", cands))}
+        out["variable_toggle"] = {"key": variable_toggle, "values": values}
+        if len({str(v) for vs in values.values() for v in vs}) < 2:
+            out["mismatches"].append(f"variable_toggle {variable_toggle} does not differ between the sides")
             if c["model_sha256"] is None:
                 out["warnings"].append(f"{c['folder']}: model_sha256 not recorded in identity.json (older runner)")
             elif c["model_sha256"] != ref.get("model_sha256") and ref.get("model_sha256"):
@@ -122,8 +134,9 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--mode", default="agent")
+    parser.add_argument("--variable-toggle", help="environment key that is the variable under test (may differ)")
     args = parser.parse_args()
-    report = pair_runs([args.baseline], [args.candidate], args.mode)
+    report = pair_runs([args.baseline], [args.candidate], args.mode, args.variable_toggle)
     print(json.dumps(report, ensure_ascii=False, indent=1))
     raise SystemExit(0 if report["ok"] else 2)
 

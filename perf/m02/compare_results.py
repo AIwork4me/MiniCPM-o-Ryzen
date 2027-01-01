@@ -69,10 +69,11 @@ def main():
     parser.add_argument("--quantile", default=analyze.QUANTILE, choices=(analyze.QUANTILE, analyze.LEGACY_QUANTILE))
     parser.add_argument("--json", type=Path)
     parser.add_argument("--force", action="store_true", help="report anyway (graded INVALID) when the contract does not hold")
+    parser.add_argument("--variable-toggle", help="environment key that is the variable under test on one binary (A/B by env); it may differ")
     args = parser.parse_args()
     bases = [args.baseline, *args.also_baseline]
     cands = [args.candidate, *args.also_candidate]
-    check = pairing.pair_runs(bases, cands, args.mode)
+    check = pairing.pair_runs(bases, cands, args.mode, args.variable_toggle)
     base = [s for f in bases for s in measured(f, args.mode)]
     cand = [s for f in cands for s in measured(f, args.mode)]
     pollution = {f.name: contaminated(f) for f in bases + cands}
@@ -85,6 +86,9 @@ def main():
     head = (f"{args.label} vs {', '.join(report['baseline'])} ({args.mode}, {len(base)} vs {len(cand)} measured sessions, warm-ups excluded, "
             f"quantile={args.quantile})")
     lines = [head, f"evidence: {grade} (pairs={len(check['pairs'])}, schedule={check.get('schedule')})"]
+    if check.get("variable_toggle"):
+        vt = check["variable_toggle"]
+        lines.append(f"variable (one binary, environment): {vt['key']} baseline={vt['values']['baseline']} candidate={vt['values']['candidate']}")
     if check["mismatches"] or check["failed"] or check["warnings"]:
         lines.append("contract: " + ("; ".join(check["mismatches"] + check["failed"]) or "holds"))
         if check["warnings"]:

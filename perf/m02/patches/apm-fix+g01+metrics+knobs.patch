@@ -1,0 +1,153 @@
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 393a189..e1dfec5 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -4067,6 +4067,19 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+     int mmq_x_best  = 0;
+     int ntiles_x_best = INT_MAX;
+ 
++    // ncols_max assumes every token can land in a single tile column range; for MoE that is the
++    // worst case of all tokens routed to one expert, but experts typically receive only
++    // ncols_dst/nchannels_y tokens. Tiling over ~2x that average keeps the common per-expert
++    // tiles filled instead of mostly empty; the 2x covers routing imbalance and larger batches
++    // converge back to ncols_max.
++    // Restricted to RDNA3.5, the only arch this MoE tile sizing was tuned/validated on.
++    // (M02 G01: hand port of AMD-Ecosystem/llama.cpp PR 39, fee8f992, onto OpenBMB de250a94.)
++    int64_t ncols_to_tile = args.ncols_max;
++    if (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc)) {
++        const int64_t ncols_per_expert = (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y;
++        ncols_to_tile = 2*ncols_per_expert < args.ncols_max ? 2*ncols_per_expert : args.ncols_max;
++    }
++
+     for (int mmq_x = 8; mmq_x <= mmq_x_max && ntiles_x_best > 1; mmq_x += 8) {
+         const int granularity = mmq_get_granularity_host(mmq_x, cc);
+ 
+@@ -4074,7 +4087,7 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+             continue;
+         }
+ 
+-        const int ntiles_x = (args.ncols_max + mmq_x - 1) / mmq_x;
++        const int ntiles_x = (ncols_to_tile + mmq_x - 1) / mmq_x;
+ 
+         if (ntiles_x < ntiles_x_best) {
+             mmq_x_best = mmq_x;
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index ecb6fde..18eeadf 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -244,7 +244,22 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
+ }
+ 
+ // Host function: returns the max batch size for the current arch+type at runtime.
++
++// M02 knob: GGML_M02_MMVQ_OFF=1 sends small-batch MUL_MAT_ID (and plain mul_mat) through MMQ
++// instead of the MMVQ vector kernels, so a decode A/B runs on one binary. RDNA3.5 (gfx1151) uses
++// the RDNA2 MMVQ parameter table here; this switch measures what the other path would give.
++static bool mmq_knob_mmvq_off() {
++    static const bool off = [] {
++        const char * e = std::getenv("GGML_M02_MMVQ_OFF");
++        return e && *e && *e != '0';
++    }();
++    return off;
++}
++
+ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
++    if (mmq_knob_mmvq_off()) {
++        return 0;
++    }
+     // NVIDIA: Volta, Ada Lovelace, and Blackwell always use MMVQ for MUL_MAT_ID.
+     if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
+         if (cc == GGML_CUDA_CC_VOLTA || cc >= GGML_CUDA_CC_ADA_LOVELACE) {
+@@ -278,6 +293,9 @@ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
+ }
+ 
+ bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
++    if (mmq_knob_mmvq_off()) {
++        return false;
++    }
+     if (GGML_CUDA_CC_IS_CDNA(cc)) {
+         if (GGML_CUDA_CC_IS_CDNA1(cc)) {
+             switch (type) {
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+index 3e0ee52..fbc2b30 100644
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -247,6 +247,7 @@ struct audition_weights {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -326,6 +327,7 @@ struct audition_ctx {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -360,6 +362,25 @@ struct audition_ctx {
+     }
+ };
+ 
++// ggml_conv_1d hardcodes an F16 im2col and passes it as the MUL_MAT src0 with
++// the weights as src1. The CPU backend only accepts F32 activations as src1,
++// so F16 conv weights fail the scheduler. Use an F32 im2col and keep the
++// weights as src0 (F16 weights x F32 activations is supported everywhere).
++static ggml_tensor * audition_conv_1d_ph(
++        ggml_context * ctx,
++        ggml_tensor  * weight,
++        ggml_tensor  * input,
++        int            stride,
++        int            dilation) {
++    ggml_tensor * im2col = ggml_im2col(ctx, weight, input, stride, 0, weight->ne[0] / 2, 0, dilation, 0, false, GGML_TYPE_F32);
++    ggml_tensor * result = ggml_mul_mat(
++        ctx,
++        ggml_reshape_2d(ctx, weight, weight->ne[0] * weight->ne[1], weight->ne[2]),
++        ggml_reshape_2d(ctx, im2col, im2col->ne[0], im2col->ne[2] * im2col->ne[1]));
++    result = ggml_cont(ctx, ggml_transpose(ctx, result));
++    return ggml_reshape_3d(ctx, result, im2col->ne[1], weight->ne[2], im2col->ne[2]);
++}
++
+ struct audition_graph {
+     audition_ctx * ctx;
+     const audition_model & model;
+@@ -456,12 +477,12 @@ struct audition_graph {
+             //         model.whisper_e_conv_1_w->ne[2], model.whisper_e_conv_1_w->ne[3]);
+             
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+             cur = ggml_gelu(ctx0, cur);
+             
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+             cur = ggml_gelu(ctx0, cur);
+ 
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+index 81f99f6..bfd5ff5 100644
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -2402,7 +2402,6 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             const auto t_prefill_end = std::chrono::steady_clock::now();
+             const double prefill_ms = elapsed_ms(t_prefill_start, t_prefill_end);
+             stamp_progress(); // prefill finished
+-            const int fc_unit_index = octx->fc_unit_index;
+ 
+             // The dedicated FC writer streams events while this handler waits for
+             // both segments. Only a successful non-spoken decode commits the unit.
+@@ -2447,6 +2446,9 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             }
+             {
+                 // Per-Unit metrics event on the FC realtime stream.
++                // Prefill only queued work. Read the index after both decodes
++                // completed, before this WS handler can submit the next unit.
++                const int fc_unit_index = octx->fc_unit_index;
+                 const int steps = octx->fc_last_non_spoken_steps.load(std::memory_order_relaxed);
+                 json m;
+                 m["type"] = "response.unit.metrics";

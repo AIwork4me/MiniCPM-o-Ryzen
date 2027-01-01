@@ -172,6 +172,29 @@ class Pairing(unittest.TestCase):
             (folder / "session-01-agent.json").write_text(json.dumps({"completed": True, "warm": False, "units": []}), encoding="utf-8")
         return folder
 
+    def test_one_binary_env_ab_allows_exactly_the_variable_toggle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = self.run_folder(root, "1000-A", ["u0", "u1"], "bench1")
+            b = self.run_folder(root, "2000-B", ["u0", "u1"], "bench1")
+            b_id = json.loads((b / "identity.json").read_text(encoding="utf-8"))
+            b_id["toggles"] = {"GGML_M02_MMVQ_OFF": "1", "OTHER": "x"}
+            (b / "identity.json").write_text(json.dumps(b_id), encoding="utf-8")
+            a_id = json.loads((a / "identity.json").read_text(encoding="utf-8"))
+            a_id["toggles"] = {"GGML_M02_MMVQ_OFF": "0", "OTHER": "x"}
+            (a / "identity.json").write_text(json.dumps(a_id), encoding="utf-8")
+            strict = pairing.pair_runs([a], [b], "agent")
+            self.assertFalse(strict["ok"])                                    # toggles differ -> not a pair by default
+            ab = pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")
+            self.assertTrue(ab["ok"])
+            self.assertEqual(ab["variable_toggle"]["values"], {"baseline": ["0"], "candidate": ["1"]})
+            b_id["toggles"] = {"GGML_M02_MMVQ_OFF": "1", "OTHER": "y"}
+            (b / "identity.json").write_text(json.dumps(b_id), encoding="utf-8")
+            self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")["ok"])   # another toggle differs -> refused
+            a_id["toggles"] = {"GGML_M02_MMVQ_OFF": "1", "OTHER": "x"}
+            (a / "identity.json").write_text(json.dumps(a_id), encoding="utf-8")
+            self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")["ok"])   # declared variable does not differ
+
     def test_contract_must_hold_and_nothing_is_truncated_or_dropped(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
