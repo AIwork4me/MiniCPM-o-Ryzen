@@ -5,7 +5,7 @@ from pathlib import Path
 from statistics import median
 
 FIXED = ("input_sha256", "scenario", "engine", "runner_sha256", "python_runner", "compiler_sha256",
-         "scene_sha256", "manifest_sha256", "lock_sha256", "brief_sha256", "warmup", "repeats")
+         "scene_sha256", "manifest_sha256", "lock_sha256", "brief_sha256", "warmup", "repeats", "compat_sha256")
 METRICS = ("commit_ms", "start_ms", "queue_wait_ms", "generate_ms", "cost_tts_ms",
            "cost_token2wav_ms", "pcm_ms", "signal_ms", "tool_ack_ms")
 
@@ -28,7 +28,7 @@ def compare(base, candidate):
         raise ValueError("Unmatched input/configuration: "+", ".join(mismatch))
     if a["case"]!="base" or b["case"]=="base":
         raise ValueError("Supply the stock base first, then one candidate")
-    if b["case"] not in ("apm-igpu","projector-igpu","graphs-off") and a["binary"]!=b["binary"]:
+    if b["case"] not in ("apm-igpu","projector-igpu","graphs-off") and a["binary"]!=b["binary"]:  # trace builds never pair
         raise ValueError("Runtime toggle must reuse the baseline executable")
     flags=[]
     for arm,rows in [("base",left),("candidate",right)]:

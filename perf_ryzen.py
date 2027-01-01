@@ -17,7 +17,12 @@ import ryzen as r
 
 PERF = r.HOME / "perf"
 PATCHED = {"apm-igpu":"tools/omni/audition.cpp","projector-igpu":"tools/omni/omni.cpp"}
-CASES = (*PATCHED, "base", "graphs-off", "graphs-env-off", "apm-device", "apm-cpu", "vision-cpu", "vision-fa-off")
+COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
+# Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
+TRACE = {"trace": "op-trace.patch", "trace-eager": "op-trace.patch"}
+TRACE_EAGER = {"trace-eager": {"GGML_CUDA_DISABLE_GRAPHS": "1"}}
+TRACE_ENV = {"GGML_CUDA_OP_TRACE": "optrace.csv", "GGML_CUDA_GRAPH_TRACE": "1"}  # csv lands in the server cwd
+CASES = (*PATCHED, *TRACE, "base", "graphs-off", "graphs-env-off", "apm-device", "apm-cpu", "vision-cpu", "vision-fa-off")
 TOGGLES = ("OMNI_APM_CPU", "OMNI_VISION_CPU", "OMNI_O5_VPM_FLASH_ATTN", "MTMD_BACKEND_DEVICE",
            "OMNI_BACKEND_DEVICE", "OMNI_VISION_PREPROCESS", "GGML_CUDA_DISABLE_GRAPHS",
            "OMNI_O5_EAGER_PCM", "OMNI_O5_REQUIRE_PROMPT_CACHE")
@@ -71,6 +76,12 @@ def prepare_env(sdk, case, device, current):
     env.update(HIP_PATH=str(sdk), ROCM_PATH=str(sdk), OMNI_O5_REQUIRE_PROMPT_CACHE="1",
                OMNI_O5_EAGER_PCM="1")
     env["PATH"] = os.pathsep.join([str(sdk/"bin"), str(sdk/"lib"/"llvm"/"bin"), env.get("PATH","")])
+    # On Windows the HIP backend compiles .cu as CXX through hip::device, which adds
+    # -x hip / --offload-arch but no --rocm-path, so clang cannot locate the ROCm
+    # device library (upstream docs/build.md). Point it at the SDK's bitcode dir.
+    device_lib = sdk/"lib"/"llvm"/"amdgcn"/"bitcode"
+    if os.name=="nt" and (device_lib/"oclc_abi_version_400.bc").is_file():
+        env["HIP_DEVICE_LIB_PATH"] = str(device_lib)
     if case=="apm-device":
         env["MTMD_BACKEND_DEVICE"] = device
     elif case=="graphs-env-off":
@@ -81,6 +92,9 @@ def prepare_env(sdk, case, device, current):
         env["OMNI_VISION_CPU"] = "1"
     elif case=="vision-fa-off":
         env["OMNI_O5_VPM_FLASH_ATTN"] = "0"
+    if case in TRACE:
+        env.update(TRACE_ENV)
+        env.update(TRACE_EAGER.get(case, {}))
     return env
 
 
@@ -93,25 +107,48 @@ def tool(sdk, name):
 
 
 def build_dir(case):
-    if case in PATCHED:
+    if case in PATCHED or case in TRACE:
         return PERF/("hip-"+case)
     return PERF/("hip-graphs-off" if case=="graphs-off" else "hip-base")
 
 
-def candidate_source(case, create=False):
-    """Apply one change in its own detached worktree. Never patch the user's main engine."""
-    if case not in PATCHED:
-        return r.ENGINE, None
-    patch=r.ROOT/"perf"/(case+".patch")
-    src=PERF/("src-"+case)
+def patches(case):
+    """Shared Windows compatibility fix first (every case), then the one experiment."""
+    chain = [COMPAT] if COMPAT.is_file() else []
+    if case in PATCHED:
+        chain.append(r.ROOT/"perf"/(case+".patch"))
+    elif case in TRACE:
+        chain.append(r.ROOT/"perf"/TRACE[case])
+    return chain
+
+
+def expected_numstat(chain):
+    total = {}
+    for patch in chain:
+        out = r.run(["git","apply","--numstat",str(patch)],capture_output=True,text=True).stdout
+        for line in out.splitlines():
+            added, deleted, path = line.split("\t", 2)
+            total[path] = (total.get(path, (0, 0))[0] + int(added), total.get(path, (0, 0))[1] + int(deleted))
+    return "".join(f"{a}\t{d}\t{p}\n" for p, (a, d) in sorted(total.items()))
+
+
+def source(case, create=False):
+    """Build from a detached worktree that carries the patches in order. Never patches the main engine.
+
+    Returns (source dir, experiment patch sha256 or None, compat patch sha256 or None)."""
+    chain = patches(case)
+    if not chain:
+        return r.ENGINE, None, None
+    src = PERF/("src-"+case if case in PATCHED or case in TRACE else "src-compat")  # stock cases share the compat tree
     if create and not src.exists():
         r.run(["git","worktree","add","--detach",src,r.LOCK["engine"]],r.ENGINE)
-        r.run(["git","apply","--check",patch],src)
-        r.run(["git","apply",patch],src)
-    if r.git(src,"rev-parse","HEAD")!=r.LOCK["engine"] or r.git(src,"diff","--numstat","HEAD")!="6\t0\t"+PATCHED[case]:
-        raise ValueError("Unexpected candidate changes. Retain the old worktree and inspect it.")
-    r.run(["git","apply","--reverse","--check",patch],src)
-    return src, sha(patch)
+        for patch in chain:
+            r.run(["git","apply",patch],src)
+    if r.git(src,"rev-parse","HEAD")!=r.LOCK["engine"] or r.git(src,"diff","--numstat","HEAD")!=expected_numstat(chain).strip():
+        raise ValueError("Unexpected source changes. Retain the old worktree and inspect it.")
+    for patch in reversed(chain):
+        r.run(["git","apply","--reverse","--check",patch],src)
+    return src, sha(chain[-1]) if case in PATCHED or case in TRACE else None, sha(COMPAT) if COMPAT.is_file() else None
 
 
 def settings(sdk, case):
@@ -137,12 +174,14 @@ def audit(sdk, env):
 
 def build(sdk, case, env, jobs):
     r.checkout(r.ENGINE,"llama.cpp-omni",r.LOCK["engine"])
-    src, patch = candidate_source(case,create=True)
+    src, patch, compat = source(case,create=True)
     directory = build_dir(case)
     options = settings(sdk,case)
     marker = directory/"studio-build.json"
-    bind = {"patch_sha256":patch,"sdk":str(sdk),"engine":r.git(r.ENGINE,"rev-parse","HEAD"),"options":options,
-            "compiler_sha256":sha(tool(sdk,"clang++"))}
+    if os.name=="nt" and "HIP_DEVICE_LIB_PATH" not in env:
+        raise ValueError("ROCm device library lib/llvm/amdgcn/bitcode not found under the SDK root")
+    bind = {"patch_sha256":patch,"compat_sha256":compat,"sdk":str(sdk),"engine":r.git(r.ENGINE,"rev-parse","HEAD"),"options":options,
+            "compiler_sha256":sha(tool(sdk,"clang++")),"device_lib":env.get("HIP_DEVICE_LIB_PATH")}
     if marker.is_file() and json.loads(marker.read_text(encoding="utf-8"))!=bind:
         raise ValueError("SDK or source changed. Move aside that experiment build directory first.")
     if not marker.exists() and (directory/"CMakeCache.txt").exists():
@@ -176,8 +215,8 @@ def bench(args, sdk, env):
     exe=directory/"bin/llama-omni-server.exe"
     ident=json.loads((directory/"studio-build.json").read_text(encoding="utf-8"))
     done=json.loads((directory/"studio-exe.json").read_text(encoding="utf-8"))
-    src, patch = candidate_source(args.case)
-    if (ident["patch_sha256"]!=patch or str(sdk)!=ident["sdk"] or sha(tool(sdk,"clang++"))!=ident["compiler_sha256"]
+    src, patch, compat = source(args.case)
+    if (ident["patch_sha256"]!=patch or ident["compat_sha256"]!=compat or str(sdk)!=ident["sdk"] or sha(tool(sdk,"clang++"))!=ident["compiler_sha256"]
             or sha(exe)!=done["exe_sha256"] or sha(directory/"studio-build.json")!=done["build_sha256"]
             or ident["engine"]!=r.LOCK["engine"] or r.git(r.ENGINE,"rev-parse","HEAD")!=ident["engine"]
             or r.git(r.ENGINE,"status","--porcelain","--untracked-files=no")):
@@ -200,6 +239,7 @@ def bench(args, sdk, env):
     write(folder/"identity.json",{"scenario":args.work,"case":args.case,"input_sha256":sha(packet),
           "brief_sha256":sha(brief),"runner_sha256":sha(r.ROOT/"scripts/fc-bench.mjs"),
           "lock_sha256":sha(r.ROOT/"upstream.json"),"engine":ident["engine"],"binary":done["exe_sha256"],"patch_sha256":patch,
+          "compat_sha256":compat,
           "compiler_sha256":ident["compiler_sha256"],"python_runner":sha(Path(__file__)),
           "scene_sha256":sha(r.ROOT/"scripts/scenes.mjs"),
           "manifest_sha256":sha(r.ROOT/"tools"/json.loads(brief.read_text(encoding="utf-8"))["tool"]/"manifest.json"),
@@ -225,6 +265,8 @@ def bench(args, sdk, env):
                     except sp.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+    if (src/"optrace.csv").exists():  # after exit: the server held the csv open
+        (src/"optrace.csv").replace(folder/"optrace.csv")
 
 
 def main():
