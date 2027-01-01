@@ -222,6 +222,7 @@ def main():
         import torch.nn as nn
         import torch.nn.functional as F
         n = gh * gw
+        g = GEOM
 
         # A keeps the tower's order: blocks [0, insert] + in-tower merger + blocks (insert, split)
         class PartAOrdered(nn.Module):

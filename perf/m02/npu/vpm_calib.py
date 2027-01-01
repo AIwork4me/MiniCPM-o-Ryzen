@@ -19,14 +19,19 @@ from pathlib import Path
 import numpy as np
 
 
-def strip_of(img, patch=14, grid=32):
+def strip_of(img, patch=14, grid=32, gh=None, gw=None):
+    """img already resized to (gw*patch, gh*patch) (square 448x448 by default; the engine's
+    overview tile is 504x392 = 36x28). Packs channel-major, x fastest: [3][14][n*14]."""
+    gh = gh or grid
+    gw = gw or grid
     x = img.astype(np.float32)
     x = (x / 255.0 - 0.5) / 0.5
-    n = grid * grid
+    assert x.shape[0] == gh * patch and x.shape[1] == gw * patch, x.shape
+    n = gh * gw
     strip = np.zeros((1, 3, patch, n * patch), dtype=np.float32)
-    for py in range(grid):
-        for px in range(grid):
-            p = py * grid + px
+    for py in range(gh):
+        for px in range(gw):
+            p = py * gw + px
             blk = x[py * patch:(py + 1) * patch, px * patch:(px + 1) * patch, :]      # [14, 14, 3]
             strip[0, :, :, p * patch:(p + 1) * patch] = blk.transpose(2, 0, 1)        # [c, pi, px] = synth_strip's layout
     return strip
@@ -40,6 +45,8 @@ def main():
     ap.add_argument("--packets", nargs="*", default=[".local/m02/packets/001-backpack-main.json", ".local/m02/packets/002-speed-main.json"])
     ap.add_argument("--extra-images", nargs="*", default=[], help="e.g. the Mac reference jpgs")
     ap.add_argument("--test", type=int, default=6)
+    ap.add_argument("--grid", default="32x32", help="patch grid of the tile: 32x32 (448x448) or 36x28 (the engine's 504x392 overview)")
+    ap.add_argument("--tag", default="", help="suffix for the output file names")
     args = ap.parse_args()
     from PIL import Image
     import io
@@ -52,7 +59,8 @@ def main():
                 frames.append(Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB"))
     for p in args.extra_images:
         frames.append(Image.open(p).convert("RGB"))
-    strips = np.concatenate([strip_of(np.asarray(im.resize((448, 448), Image.BICUBIC))) for im in frames])
+    gh, gw = (int(v) for v in args.grid.lower().split("x"))
+    strips = np.concatenate([strip_of(np.asarray(im.resize((gw * 14, gh * 14), Image.BICUBIC)), gh=gh, gw=gw) for im in frames])
     print(f"{len(frames)} frames -> strips {strips.shape}")
     spec = importlib.util.spec_from_file_location("o5_vit_export", Path(args.engine) / "tools/omni/convert/convert_o5_vit_coreml.py")
     conv = importlib.util.module_from_spec(spec)
@@ -60,8 +68,19 @@ def main():
     t, meta = conv.read_gguf(args.gguf)
     conv.set_geometry(meta)
     g = conv.GEOM
-    pos = conv.pos_rows(t["v.position_embd.weight"], g["grid"], g["grid"]).reshape(1, g["grid"] ** 2, g["dim"]).astype(np.float32)
-    model = conv.ViT(t).eval()
+    if (gh, gw) == (32, 32):
+        pos = conv.pos_rows(t["v.position_embd.weight"], g["grid"], g["grid"]).reshape(1, 1024, g["dim"]).astype(np.float32)
+    else:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from vpm_tower import pos_rows
+        pos = pos_rows(t["v.position_embd.weight"], gh, gw).reshape(1, gh * gw, g["dim"]).astype(np.float32)
+    if (gh, gw) == (32, 32):
+        model = conv.ViT(t).eval()
+    else:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import vpm_tower
+        vpm_tower.set_geometry(meta)
+        model, _ = vpm_tower.build(torch, t, gh, gw)
     rng = np.random.default_rng(7)
     test_idx = sorted(rng.choice(len(strips), size=min(args.test, len(strips)), replace=False).tolist())
     calib_idx = [i for i in range(len(strips)) if i not in test_idx]
@@ -71,8 +90,9 @@ def main():
             outs.append(model(torch.from_numpy(strips[i:i + 1]), torch.from_numpy(pos)).numpy())
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    np.savez(out / "calib.npz", pixels=strips[calib_idx], pos=np.repeat(pos, len(calib_idx), axis=0))
-    np.savez(out / "test.npz", pixels=strips[test_idx], pos=np.repeat(pos, len(test_idx), axis=0), out=np.concatenate(outs), index=np.array(test_idx))
+    suffix = ("_" + args.tag) if args.tag else ""
+    np.savez(out / f"calib{suffix}.npz", pixels=strips[calib_idx], pos=np.repeat(pos, len(calib_idx), axis=0))
+    np.savez(out / f"test{suffix}.npz", pixels=strips[test_idx], pos=np.repeat(pos, len(test_idx), axis=0), out=np.concatenate(outs), index=np.array(test_idx))
     print("calibration", len(calib_idx), "test", len(test_idx), "->", out)
 
 
