@@ -63,6 +63,13 @@ LES 2.0（128 GB 下专家常驻，不预设收益）· MTP（核对权重是否
 - 引擎 `[prof]` 中位：spoken 1532 → 1107 ms（−28%），non-spoken 527 → 282 ms（−47%），VPM 342 → 311，TTS 675 → 714（噪声级）。采样（`collect_metrics`）：GPU 引擎 >80% 占 63% 样本、<5% 占 14%；引擎进程 CPU ≈4.7%；私有字节 28.0 GB 无漂移。
 - 判定：三项主要延迟的上界均 < 1，收益显著；但服务时间仍 >1 s 节拍，**不实时**。数值一致性：工具参数逐场相同，未做强制轨迹逐位比对（Phase 3 正确性矩阵补）。
 
-### 6.2 待测
+### 6.2 G04a — RDNA3.5 MMQ 常量表（AMD PR 25 `cc66d2c9` 手工移植）→ **否决，NO_VALID_GAIN**
 
-G04a（PR 25 `cc66d2c9`，RDNA3.5 MMQ 表：mmq_y 128→64、nwarps 8→4）、G01+G04a 叠加、G02（PR 63 `f8864197` 紧凑 MoE 网格，需手工移植）、G04b（PR 32 `5b1f2812` RDNA3.5 MMQ 重写，608 行，依赖 25）。
+- 变更：`get_mmq_y` 128→64、`mmq_get_nwarps` 8→4（host/device，仅 RDNA3.5）。用例 `m02-g04a`（exe `397393f6…`）。
+- 对 B0（3v3 会话，57 单元，[evidence](../../perf/m02/evidence/gpu/G04a-vs-B0-002-agent.json)）：commit 均值比 1.043（上界 1.050），服务时间 1.033（1.040），首音 1.052（1.064）——略慢，上界 >1。
+- 叠加 G01（[evidence](../../perf/m02/evidence/gpu/G01G04a-vs-G01-002-agent.json)）：相对 G01 单独 commit 1.099（1.103）、服务时间 1.066（1.074）、首音 1.112（1.116）——**G04a 在 G01 之上是退化**。相对 B0 仍为 0.78/0.86/0.80，但那是 G01 的功劳。
+- 判定：PR 25 的常量是在 AMD `gfx11`（同时含 PR 32 的 MMQ 重写）上调出的；没有 PR 32 时在本引擎上不成立。回退。若要重新评估，须与 PR 32 一起移植。
+
+### 6.3 待测
+
+G02（PR 63 `f8864197` 紧凑 MoE 网格，已手工移植为 [g02-compacted-moe-tiling.patch](../../perf/m02/patches/g02-compacted-moe-tiling.patch)，组合包 `apm-fix+g01+g02.patch` 可直接应用，尚未注册构建用例与构建）、G04b（PR 32 `5b1f2812` RDNA3.5 MMQ 重写，608 行）、G03/G05–G10 本地项。

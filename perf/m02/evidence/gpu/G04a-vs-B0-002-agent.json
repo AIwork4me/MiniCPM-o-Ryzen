@@ -1,0 +1,176 @@
+{
+ "label": "G04a-vs-B0-002-agent",
+ "baseline": "1798822315115174000-B0-002-agent",
+ "candidate": "1798825881194149700-G04a-002-agent",
+ "sessions": [
+  3,
+  3
+ ],
+ "metrics": {
+  "commit_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 17951.6,
+    "p50": 18850.9,
+    "p90": 34155.9,
+    "p95": 35960.0,
+    "p99": 36610.7,
+    "min": 1657.9,
+    "max": 37606.6,
+    "sd": 11688.8,
+    "ci95": [
+     14917.1,
+     20986.1
+    ]
+   },
+   "candidate": {
+    "n": 57,
+    "mean": 18721.3,
+    "p50": 19946.0,
+    "p90": 35701.6,
+    "p95": 37309.3,
+    "p99": 38774.5,
+    "min": 1574.8,
+    "max": 38842.4,
+    "sd": 12290.9,
+    "ci95": [
+     15530.5,
+     21912.1
+    ]
+   },
+   "bootstrap": {
+    "pairs": 3,
+    "resamples": 5000,
+    "seed": 20260102,
+    "ratio_mean": 1.0429,
+    "upper95_one_sided": 1.0499,
+    "a_below_b": false
+   }
+  },
+  "start_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 15495.2,
+    "p50": 13395.7,
+    "p90": 31889.9,
+    "p95": 33620.9,
+    "p99": 34490.6,
+    "min": 341.8,
+    "max": 35522.5,
+    "sd": 11410.9,
+    "ci95": [
+     12532.9,
+     18457.6
+    ]
+   },
+   "candidate": {
+    "n": 57,
+    "mean": 16182.5,
+    "p50": 14314.0,
+    "p90": 33223.1,
+    "p95": 35275.0,
+    "p99": 36521.8,
+    "min": 342.6,
+    "max": 36793.2,
+    "sd": 11996.2,
+    "ci95": [
+     13068.2,
+     19296.8
+    ]
+   },
+   "bootstrap": {
+    "pairs": 3,
+    "resamples": 5000,
+    "seed": 20260102,
+    "ratio_mean": 1.0444,
+    "upper95_one_sided": 1.052,
+    "a_below_b": false
+   }
+  },
+  "generate_ms": {
+   "baseline": {
+    "n": 54,
+    "mean": 2950.5,
+    "p50": 2622.1,
+    "p90": 4852.9,
+    "p95": 5078.1,
+    "p99": 5813.9,
+    "min": 1629.3,
+    "max": 5854.9,
+    "sd": 1117.9,
+    "ci95": [
+     2652.3,
+     3248.6
+    ]
+   },
+   "candidate": {
+    "n": 54,
+    "mean": 3048.0,
+    "p50": 2669.3,
+    "p90": 4893.1,
+    "p95": 5296.2,
+    "p99": 6150.0,
+    "min": 1628.8,
+    "max": 6329.3,
+    "sd": 1192.9,
+    "ci95": [
+     2729.9,
+     3366.2
+    ]
+   },
+   "bootstrap": {
+    "pairs": 3,
+    "resamples": 5000,
+    "seed": 20260102,
+    "ratio_mean": 1.0331,
+    "upper95_one_sided": 1.0401,
+    "a_below_b": false
+   }
+  },
+  "signal_ms": {
+   "baseline": {
+    "n": 33,
+    "mean": 23735.8,
+    "p50": 24426.4,
+    "p90": 36712.7,
+    "p95": 37075.4,
+    "p99": 38054.2,
+    "min": 8693.2,
+    "max": 38054.2,
+    "sd": 9653.0,
+    "ci95": [
+     20442.2,
+     27029.3
+    ]
+   },
+   "candidate": {
+    "n": 34,
+    "mean": 24969.8,
+    "p50": 25190.0,
+    "p90": 38248.9,
+    "p95": 38901.5,
+    "p99": 39739.7,
+    "min": 8783.9,
+    "max": 39739.7,
+    "sd": 9964.2,
+    "ci95": [
+     21620.5,
+     28319.2
+    ]
+   },
+   "bootstrap": {
+    "pairs": 3,
+    "resamples": 5000,
+    "seed": 20260102,
+    "ratio_mean": 1.0517,
+    "upper95_one_sided": 1.0642,
+    "a_below_b": false
+   }
+  }
+ },
+ "correctness": {
+  "baseline": "9/9",
+  "candidate": "9/9"
+ },
+ "method": "session-paired bootstrap 5000, seed 20260102, nearest-rank percentiles, warm-ups excluded; candidate runs produced by the concurrent session chain (same binaries 397393f6/9e391524, same schedule)"
+}

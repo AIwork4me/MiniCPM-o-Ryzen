@@ -47,7 +47,8 @@
 | 上游 MoE 补丁取回（AMD PR 25/32/39/63） | 完成（已手工移植 G01/G04a） | `perf/m02/patches/` |
 | NPU 可用性实证（Ryzen AI 1.7.1 quicktest + EP 分区报告：400 节点 → NPU 398） | PASS | `docs/performance/NPU_OPTIMIZATION.md` §5.1、`evidence/npu/` |
 | Phase 2 G01（PR 39 移植） | **PARTIAL_IMPROVEMENT，采纳**：commit P50 18.9→13.9 s，服务时间 2.62→2.11 s（比值上界 0.71/0.81） | 账本 `G01-002-agent`、`docs/performance/GPU_OPTIMIZATION.md` §6.1 |
-| Phase 2 G04a（PR 25）、G01+G04a | 构建中 | `.local/perf/hip-m02-g04a`、`hip-m02-g01-g04a` |
+| Phase 2 G04a（PR 25）、G01+G04a | **NO_VALID_GAIN，回退**（vs B0 比值 1.04；叠在 G01 上 1.10） | 账本 `G04a-002-agent`、`G01G04a-002-agent`；`docs/performance/GPU_OPTIMIZATION.md` §6.2 |
+| Phase 2 G02（PR 63 紧凑 MoE 网格） | 已手工移植为补丁，未构建（组合包 `apm-fix+g01+g02.patch`） | `perf/m02/patches/` |
 | OpenVINO 可用性审计（2026.5.1 在 Zen 5 上走 AVX-512 BF16 内核） | PASS（仅可用性） | `docs/performance/CPU_OPENVINO.md` §5.1、`evidence/cpu/` |
 | Phase 2（G01 构建中）、Phase 3–10 | NOT_TESTED | — |
 
@@ -78,7 +79,9 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 ## 检查点（跨会话续做）
 
 - 提交：`4efd9cd`（Phase 0 完成、G01 采纳、NPU/OpenVINO 可用性 PASS）。工作树 `../m02-perf`；私有 `.local`（junction models/toolchain；engine 克隆 de250a94，origin 已设为 OpenBMB URL；`perf/src-m02-*` 为构建用 worktree；`m02/runs` 证据；`m02/venv-npu`、`m02/venv-ov`）。
-- 运行中/待收：`m02-g04a` 与 `m02-g01-g04a` 构建（`.local/m02/build-m02-*.log`，`BUILD_EXIT=0` 即完成）；完成后各跑 `run_bench.py --bin .local/perf/hip-<case> --src .local/perf/src-<case> --sessions warm:agent,agent,agent,agent --label <case>-002-agent --metrics`，再 `compare_results.py <B0-002-agent> <run> --label <case>`。
+- **并发会话提醒**：2027-01-02 01:50 起有另一代理在同一工作树推进 M02（`.local/m02/chain_g04a_bench.sh`、`mac_recompute.py`、`metrics-index.patch`/`m02-t02`、`m02-t03`，并修改了 `analyze_latency.py`/`compare_results.py`/`run_bench.py`/`collect_metrics.py`/`perf_ryzen.py`/`tests/test_perf.py`，均未提交）。两边的 GPU 基准必须串行（端口 19295 只能一个引擎），Git 只暂存各自文件；建议同一时刻只让一个会话负责 GPU 测量与提交。
+- G04a / G01+G04a 的 run 由该会话的链产出（`G04a-002-agent`、`G01G04a-002-agent`），本会话用已提交的分析代码复算并记账。
+- 下一项：注册并构建 `m02-g01-g02`（`apm-fix+g01+g02.patch`），与 `G01-002-agent` 配对比较。
 - 用户 Desktop 实例（PID 18536/59620/66332）全程未动。
 
 - 分支/提交：`perf/m02-ryzen-heterogeneous` @ 最新 PR #12 提交；工作树 `../m02-perf`；私有 `.local`（junction: models/toolchain；engine 克隆 de250a94；fixtures；m02/runs、m02/packets）。
