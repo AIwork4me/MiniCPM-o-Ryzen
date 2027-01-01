@@ -185,8 +185,10 @@ def desktop():
     pnpm=shutil.which("pnpm.cmd") or shutil.which("pnpm")
     if not pnpm:
         raise RuntimeError("Install pnpm 11.7.0 and Node 22.23.3 per upstream")
-    run([pnpm,"install","--frozen-lockfile"],DESK)
-    run([pnpm,"-r","build"],DESK)
+    # The upstream build scripts use POSIX shell syntax; emulate one on Windows.
+    emulate=[] if os.name!="nt" else ["--config.shell-emulator=true"]
+    run([pnpm,*emulate,"install","--frozen-lockfile"],DESK)
+    run([pnpm,*emulate,"-r","build"],DESK)
     for path in ["packages/admin-server/dist/o55/gateway.js","packages/admin-server/dist/index.js",
                  "apps/admin-web/dist/index.html"]:
         if not (DESK/path).is_file():
