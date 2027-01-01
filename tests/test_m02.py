@@ -5,6 +5,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,6 +194,16 @@ class Pairing(unittest.TestCase):
             self.assertFalse(r["ok"])
             self.assertEqual(len(r["failed"]), 1)
             self.assertTrue(any(m.startswith("measured session count") for m in pairing.pair_runs([a, b], [c], "agent")["mismatches"]))
+
+
+class IdleCheck(unittest.TestCase):
+    def test_unreadable_process_table_is_busy(self):
+        with unittest.mock.patch.object(locks, "_tasklist", return_value=None):
+            self.assertEqual(locks.builders(), [-1])
+            self.assertEqual(locks.screensavers(), ["0:process table unreadable"])
+        with unittest.mock.patch.object(locks, "_tasklist", return_value=[("clang++.exe", 5), ("OLED Care Screensaver.scr", 7), ("python.exe", 9)]):
+            self.assertEqual(locks.builders(), [5])
+            self.assertEqual(locks.screensavers(), ["7:OLED Care Screensaver.scr"])
 
 
 class Locks(unittest.TestCase):

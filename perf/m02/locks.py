@@ -48,10 +48,14 @@ def alive(pid):
 
 
 def _tasklist():
+    """Process table as (name, pid) rows, or None when it could not be read: an unreadable table must
+    never look like an idle machine (a benchmark once started on a failed tasklist)."""
     try:
-        out = sp.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=30, encoding="utf-8", errors="replace").stdout
+        out = sp.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace").stdout
     except (OSError, sp.TimeoutExpired):
-        return []
+        return None
+    if len(out) < 200:          # an empty or truncated table means the command failed
+        return None
     rows = []
     for line in out.splitlines():
         parts = [p.strip('"') for p in line.split('","')]
@@ -62,14 +66,16 @@ def _tasklist():
 
 def builders():
     """pids of compiler processes anywhere on the machine (a build in progress, whoever started it)."""
-    return sorted(pid for name, pid in _tasklist() if name.lower() in COMPILERS)
+    rows = _tasklist()
+    return [-1] if rows is None else sorted(pid for name, pid in rows if name.lower() in COMPILERS)
 
 
 def screensavers():
     """Running screensavers (*.scr), e.g. ASUS "OLED Care Screensaver.scr": a user program that
     burns CPU cores and the GPU's 3D engine until the user returns. Never stopped by us; a benchmark
     waits for it to go away and refuses to measure on top of it."""
-    return [f"{pid}:{name}" for name, pid in _tasklist() if name.lower().endswith(".scr")]
+    rows = _tasklist()
+    return ["0:process table unreadable"] if rows is None else [f"{pid}:{name}" for name, pid in rows if name.lower().endswith(".scr")]
 
 
 def read(resource):
