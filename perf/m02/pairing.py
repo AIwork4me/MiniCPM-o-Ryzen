@@ -1,0 +1,132 @@
+"""Pairing contract for M02 A/B comparisons: what must be identical on both sides before any
+two sessions may be called a pair, and what is allowed to differ (the variable under test).
+
+    from pairing import contract, pair_runs, pairing_id
+
+Checked (hard, a mismatch refuses the comparison):
+  input_sha256      the replay packet (fixture hash)
+  input_ids         the number and the order of input ids, read from the run's inputs.json copy
+  work              scene id (001-backpack, 002-speed, ...)
+  reference_sha256  the reference voice every session.init carries
+  bench_sha256, fc_bench_sha256   the test contract (client code)
+  command           the engine command line (server flags, ports templated out)
+  toggles           environment toggles the runner set
+  session_config    the session_config the engine echoed in session.created, per paired session
+  mode              chat / agent
+Reported, not fatal: model_sha256 unknown on a side (identity written before it was recorded).
+The variable: exe_sha256 and engine_dirty_sha256 (they are printed with every comparison).
+
+Every paired session must have completed on both sides. Failed or missing sessions are listed
+and abort the pairing; nothing is dropped silently and nothing is zipped to the shorter side.
+
+    python perf/m02/pairing.py <baseline-run> <candidate-run> [--mode agent]
+"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+
+def _json(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def _digest(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def contract(folder, mode):
+    """Everything about one run that is not the variable under test."""
+    identity = _json(folder / "identity.json")
+    result = _json(folder / "result.json")
+    inputs = _json(folder / "inputs.json")
+    sessions = []
+    for s in result.get("sessions", []):
+        if s.get("mode") != mode:
+            continue
+        path = folder / f"session-{s['n']:02d}-{mode}.json"
+        data = _json(path)
+        sessions.append({"n": s["n"], "warm": bool(s.get("warm")), "completed": bool(s.get("completed")) and bool(data),
+                         "failure": s.get("failure"), "session_config": _digest(s.get("session_config")),
+                         "init_ms": s.get("init_ms"), "exe_sha256": identity.get("exe_sha256")})
+    return {"folder": folder.name, "started_ns": int(folder.name.split("-")[0]) if folder.name.split("-")[0].isdigit() else 0,
+            "input_sha256": identity.get("input_sha256"), "input_ids": [u.get("input_id") for u in inputs] if isinstance(inputs, list) else None,
+            "work": identity.get("work"), "reference_sha256": identity.get("reference_sha256"),
+            "bench_sha256": identity.get("bench_sha256"), "fc_bench_sha256": identity.get("fc_bench_sha256"),
+            "command": identity.get("command"), "toggles": identity.get("toggles"), "model_sha256": identity.get("model_sha256"),
+            "variable": {"exe_sha256": identity.get("exe_sha256"), "engine_dirty_sha256": (identity.get("src") or {}).get("numstat_sha256"),
+                         "engine_commit": (identity.get("src") or {}).get("head")},
+            "sessions": sessions}
+
+
+SAME = ("input_sha256", "input_ids", "work", "reference_sha256", "bench_sha256", "fc_bench_sha256", "command", "toggles")
+
+
+def pair_runs(baseline, candidate, mode):
+    """Returns dict(ok, mismatches, warnings, pairs, failed, alternating). baseline/candidate: lists of folders."""
+    bases = [contract(Path(f), mode) for f in baseline]
+    cands = [contract(Path(f), mode) for f in candidate]
+    out = {"mode": mode, "mismatches": [], "warnings": [], "pairs": [], "failed": [], "ok": True}
+    ref = bases[0]
+    for side in ("baseline", "candidate"):
+        for c in (bases if side == "baseline" else cands):
+            for key in SAME:
+                if c[key] != ref[key]:
+                    out["mismatches"].append(f"{key}: {c['folder']}={_short(c[key])} vs {ref['folder']}={_short(ref[key])}")
+            if c["model_sha256"] is None:
+                out["warnings"].append(f"{c['folder']}: model_sha256 not recorded in identity.json (older runner)")
+            elif c["model_sha256"] != ref.get("model_sha256") and ref.get("model_sha256"):
+                out["mismatches"].append(f"model_sha256: {c['folder']}={c['model_sha256'][:12]} vs {ref['folder']}={ref['model_sha256'][:12]}")
+    b_measured = [s for c in bases for s in c["sessions"] if not s["warm"]]
+    c_measured = [s for c in cands for s in c["sessions"] if not s["warm"]]
+    for s in b_measured + c_measured:
+        if not s["completed"]:
+            out["failed"].append(f"{_side_of(s, bases, cands)} session n={s['n']}: {s.get('failure') or 'missing session file'}")
+    if len(b_measured) != len(c_measured):
+        out["mismatches"].append(f"measured session count: baseline {len(b_measured)} vs candidate {len(c_measured)} (no truncation to the shorter side)")
+    for b, c in zip(b_measured, c_measured):
+        if b["session_config"] != c["session_config"]:
+            out["mismatches"].append(f"session_config differs at pair n={b['n']}/{c['n']}")
+    out["ok"] = not out["mismatches"] and not out["failed"]
+    if out["ok"]:
+        out["pairs"] = [{"id": pairing_id(bases, cands, i), "baseline": f"{_folder_of(b, bases)}#n{b['n']}", "candidate": f"{_folder_of(c, cands)}#n{c['n']}"}
+                        for i, (b, c) in enumerate(zip(b_measured, c_measured))]
+    starts = sorted([(c["started_ns"], "A" if c in bases else "B") for c in bases + cands])
+    out["schedule"] = "alternating" if all(starts[i][1] != starts[i + 1][1] for i in range(len(starts) - 1)) and len(starts) > 1 else "blocked"
+    out["variable"] = {"baseline": ref["variable"], "candidate": cands[0]["variable"]}
+    return out
+
+
+def pairing_id(bases, cands, i):
+    return _digest({"b": [c["folder"] for c in bases], "c": [c["folder"] for c in cands], "i": i})
+
+
+def _side_of(s, bases, cands):
+    for c in bases:
+        if s in c["sessions"]:
+            return "baseline " + c["folder"]
+    return "candidate " + next(c["folder"] for c in cands if s in c["sessions"])
+
+
+def _folder_of(s, sides):
+    return next(c["folder"] for c in sides if s in c["sessions"])
+
+
+def _short(v):
+    text = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v
+    return text if len(text) <= 48 else text[:45] + "..."
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("baseline", type=Path)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("--mode", default="agent")
+    args = parser.parse_args()
+    report = pair_runs([args.baseline], [args.candidate], args.mode)
+    print(json.dumps(report, ensure_ascii=False, indent=1))
+    raise SystemExit(0 if report["ok"] else 2)
+
+
+if __name__ == "__main__":
+    main()

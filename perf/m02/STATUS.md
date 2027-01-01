@@ -1,6 +1,6 @@
 # M02 · STATUS
 
-更新：2027-01-02 01:40（Phase 0 完成；G01 采纳；G04a/G01+G04a 构建中）。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
+更新：2027-01-02 02:15（Phase 0 完成；G01 采纳；G04a 否决；M02.1 P0 测量体系修复进行中：计时修复 T02/T03 构建中）。并发代理协调见 [LOCKS.md](LOCKS.md)。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
 
 ## 当前环境（实测，见 [environment.json](environment.json)）
 
@@ -27,7 +27,7 @@
 - 模式切换 = 整模型重载（agent→chat 同进程 init 39.9 s；同模式重连 1.7–3.9 s）。
 - 目标差距：A3/A1 需要每单元 ≈0.4–0.6 s，即比 B0 快 4–6×。
 - 001-backpack（24 单元）：agent commit P50 19.8 s · P95 39.9 s（2 会话/48 单元，工具 10/10）；chat 首非静音 PCM P50 14.4 s · P95 24.4 s（26 单元）；chat/agent 首音比 0.62（上界 0.682）。
-- 批次：5 轮冷启动、14 个会话全部完成，工具调用 24/24 有效。
+- 批次（按账本 `ledger.py summary --prefix B0` 复算，见 [LEDGER_CHANGES](LEDGER_CHANGES.md)）：5 轮冷启动、16 个会话全部完成（5 预热、10 正式性能会话、1 切换实验）；工具调用 30 次全部有效，其中正式性能会话 19 次（002-agent 9 + 001-agent 10），切换实验预热会话 3 次，预热会话 8 次。此前写的"14 个会话 / 24/24"口径不明，已作废。
 
 ## fc 审计结论
 
@@ -50,7 +50,11 @@
 | Phase 2 G04a（PR 25）、G01+G04a | **NO_VALID_GAIN，回退**（vs B0 比值 1.04；叠在 G01 上 1.10） | 账本 `G04a-002-agent`、`G01G04a-002-agent`；`docs/performance/GPU_OPTIMIZATION.md` §6.2 |
 | Phase 2 G02（PR 63 紧凑 MoE 网格） | 已手工移植为补丁，未构建（组合包 `apm-fix+g01+g02.patch`） | `perf/m02/patches/` |
 | OpenVINO 可用性审计（2026.5.1 在 Zen 5 上走 AVX-512 BF16 内核） | PASS（仅可用性） | `docs/performance/CPU_OPENVINO.md` §5.1、`evidence/cpu/` |
-| Phase 2（G01 构建中）、Phase 3–10 | NOT_TESTED | — |
+| M02.1 P0 计时修复（PR #9 最小移植，`fc_unit_index` 在两段 decode 后读取） | 源码机理已证实（`duplex_prefill` 仅入队；19 单元 → 18 metrics/18 issues 完全吻合）；补丁与 `m02-t02`/`m02-t03` 已注册，构建中 | `perf/m02/patches/metrics-index.patch`、`tests/test_perf.py` |
+| M02.1 P0 统计/账本 | 线性插值分位数、会话配对 bootstrap（Mean/P50/P95 分别）、严格配对合同、PRELIMINARY 分级、账本重生成（`experiments.v1.jsonl` 留档） | `analyze_latency.py`、`pairing.py`、`compare_results.py`、`ledger.py`、[LEDGER_CHANGES](LEDGER_CHANGES.md) |
+| M02.1 P0 测量污染（PID 19384） | 已定性（NPU，非 8060S）；B0-002-chat/switch、B0-001-chat 测前快照含它，结果保留并标记 | `evidence/npu/adapter-luid-mapping.json`、`collect_metrics.py` |
+| M02.1 P0 Mac 基准复算 | 120/120 个数字与 Anionex aggregates 一致；decode 67.5 tok/s 为已发布值（原始 JSON 不含） | `mac_recompute.py`、`evidence/mac/m5-pro-48gb-recompute.json` |
+| Phase 3–10 | NOT_TESTED | — |
 
 ## 验收 A–O
 
@@ -61,7 +65,7 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 1. E000 探针配置 ≠ 用户真实 Desktop 配置 → 已改为 Desktop 口径重测。
 2. 桌面客户端 fc 固定开启 → 已加模式选择；plain 模式以排队延迟代替丢单元。
 3. 引擎 `fc_mode` 变化触发整模型重载 → 产品上按模式常驻；上游改进候选。
-4. `WorkloadsSessionHost.exe`（Windows 自带）会短暂占用一个 compute 引擎 ≈65% → 每轮记录 `gpu_busy_before/after`，异常轮标 invalid。
+4. `WorkloadsSessionHost.exe`（Windows 自带）会短暂以 43–65% 占用一个 compute 引擎 → **已定性：它在 NPU（LUID `0x138e4`，仅 compute）上跑自己的模型，不在 8060S**（`evidence/npu/adapter-luid-mapping.json`）；与 GPU 共享内存带宽/功耗，属低等级污染。现在每轮按适配器记录外来负载（`load.json`），同适配器外来 ≥5% 或其他适配器 ≥20% 即判 INVALID。
 5. AMD 上游补丁不能直接 `git apply` 到 de250a94（上下文不同）→ 需手工移植（PR 39 仅 13 行，`expert_bounds`/`nchannels_y` 字段已存在）。
 6. `tests/scene.test.mjs` 绑定 8765，用户 Desktop 实例在用时无法运行（按约定不停他人进程）。
 
@@ -72,16 +76,17 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 
 ## 下一项实验
 
-1. Phase 2 G01：把 AMD PR 39 的 `ncols_to_tile`（RDNA3.5 下按每专家 token 数定 tile 宽度）手工移植到私有引擎克隆，构建 `hip-moe-tile`，用 `run_bench.py --sessions warm:agent,agent,agent,agent` 对 B0-002-agent 配对比较；再做 G04（PR 25 常量）与 G02（PR 63 紧凑网格）。
-2. Phase 1：`run_bench.py --metrics` 自动采样；`compare_results.py`、`generate_report.py`。
-3. Phase 4/5 PoC：私有 Python 3.12 venv 装 Ryzen AI 1.7.1 本地 wheel + `quicktest.py`；OpenVINO 2026.5.1 审计 venv。
+1. M02.1 P0（ZCode）：T01 = 原始 B0 二进制 + 当前客户端重跑（严格合同基线）；T02/T03 构建 → 002-speed/001-backpack/普通双工/工具双工/长会话/重连验证矩阵（19/19/19、24/24/24、0 映射错误）→ 测量修复版 vs 原始版的性能等价比较 → 之后所有正式 kernel 对照用修复版。
+2. M02.1 P0：G01 tile 分派的环境变量门控插桩（归因构建）、Mac 源码差异审计与 MAC_PARITY 测试集。
+3. Phase 2（Codex）：`m02-g01-g02` 构建并与 G01 配对比较；G04b（PR 32）移植。
+4. Phase 3–5：Decode D00/D01/D02 与逐 kernel timeline；VPM ONNX 导出 V00–V06；APM C00–C06。
 
 ## 检查点（跨会话续做）
 
 - 提交：`4efd9cd`（Phase 0 完成、G01 采纳、NPU/OpenVINO 可用性 PASS）。工作树 `../m02-perf`；私有 `.local`（junction models/toolchain；engine 克隆 de250a94，origin 已设为 OpenBMB URL；`perf/src-m02-*` 为构建用 worktree；`m02/runs` 证据；`m02/venv-npu`、`m02/venv-ov`）。
-- **并发会话提醒**：2027-01-02 01:50 起有另一代理在同一工作树推进 M02（`.local/m02/chain_g04a_bench.sh`、`mac_recompute.py`、`metrics-index.patch`/`m02-t02`、`m02-t03`，并修改了 `analyze_latency.py`/`compare_results.py`/`run_bench.py`/`collect_metrics.py`/`perf_ryzen.py`/`tests/test_perf.py`，均未提交）。两边的 GPU 基准必须串行（端口 19295 只能一个引擎），Git 只暂存各自文件；建议同一时刻只让一个会话负责 GPU 测量与提交。
-- G04a / G01+G04a 的 run 由该会话的链产出（`G04a-002-agent`、`G01G04a-002-agent`），本会话用已提交的分析代码复算并记账。
-- 下一项：注册并构建 `m02-g01-g02`（`apm-fix+g01+g02.patch`），与 `G01-002-agent` 配对比较。
+- **并发代理**：2027-01-02 01:50 起两个代理（Windows Codex、ZCode）在同一工作树推进 M02.1。规则与分工写在 [LOCKS.md](LOCKS.md)：`run_bench.py` 持 `BENCH.lock`，检测到编译进程/他人引擎/他人基准时拒绝测量；`perf_ryzen.py build` 等 `BENCH.lock` 释放后再取 `BUILD.lock`。Git 只暂存各自文件。
+- G04a / G01+G04a 的 run 由 ZCode 会话的链产出（`G04a-002-agent`、`G01G04a-002-agent`），Codex 会话复算并记账（`1ce7ebd`）。
+- ZCode 当前：`m02-t02`（B0-fixed + 计时修复）与 `m02-t03`（G01 + 计时修复）构建中（`.local/m02/build-chain-t.log`）；Codex 当前：`m02-g01-g02` 构建与配对测量。
 - 用户 Desktop 实例（PID 18536/59620/66332）全程未动。
 
 - 分支/提交：`perf/m02-ryzen-heterogeneous` @ 最新 PR #12 提交；工作树 `../m02-perf`；私有 `.local`（junction: models/toolchain；engine 克隆 de250a94；fixtures；m02/runs、m02/packets）。

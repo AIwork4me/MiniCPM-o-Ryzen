@@ -15,19 +15,31 @@ from pathlib import Path
 METRICS = ("commit_ms", "start_ms", "wall_clock_ms", "generate_ms", "signal_ms")
 
 
-def dist(values):
+QUANTILE = "linear"  # numpy default, R type 7: the formal definition on every platform (same as the Mac reference)
+
+
+def quantile(xs, q, method=QUANTILE):
+    """q in [0, 1] over a sorted list. nearest_rank is what results before 2027-01-02 used."""
+    if not xs:
+        return None
+    if method == "nearest_rank":
+        return xs[min(len(xs) - 1, max(0, int(round(q * (len(xs) - 1)))))]
+    h = (len(xs) - 1) * q
+    lo = int(h)
+    hi = min(lo + 1, len(xs) - 1)
+    return xs[lo] + (xs[hi] - xs[lo]) * (h - lo)
+
+
+def dist(values, method=QUANTILE):
     xs = sorted(v for v in values if isinstance(v, (int, float)))
     if not xs:
-        return {"n": 0}
-
-    def at(q):
-        return xs[min(len(xs) - 1, max(0, int(round(q * (len(xs) - 1)))))]
-
+        return {"n": 0, "quantile": method}
+    at = lambda q: round(quantile(xs, q, method), 1)
     mean = statistics.fmean(xs)
     sd = statistics.stdev(xs) if len(xs) > 1 else 0.0
     half = 1.96 * sd / len(xs) ** 0.5
-    return {"n": len(xs), "mean": round(mean, 1), "median": round(at(0.5), 1), "p50": round(at(0.5), 1), "p90": round(at(0.9), 1),
-            "p95": round(at(0.95), 1), "p99": round(at(0.99), 1), "min": round(xs[0], 1), "max": round(xs[-1], 1), "sd": round(sd, 1),
+    return {"n": len(xs), "mean": round(mean, 1), "median": at(0.5), "p50": at(0.5), "p90": at(0.9), "p95": at(0.95), "p99": at(0.99),
+            "min": round(xs[0], 1), "max": round(xs[-1], 1), "sd": round(sd, 1), "quantile": method,
             "ci95": [round(mean - half, 1), round(mean + half, 1)]}
 
 

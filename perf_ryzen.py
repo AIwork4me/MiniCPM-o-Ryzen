@@ -15,6 +15,9 @@ import wave
 
 import ryzen as r
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "perf" / "m02"))  # locks.py, shared with run_bench.py
+import locks  # noqa: E402
+
 PERF = r.HOME / "perf"
 # Experiment patches live under perf/; values are paths relative to it (E000 ones under e000/).
 PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
@@ -22,7 +25,10 @@ PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            "apm-variants":"e000/apm-fix-hip-variants.patch",
            # M02 Phase 2: B0-fixed source plus one MoE kernel candidate each (hand ports of AMD-Ecosystem PRs).
            "m02-g01":"m02/patches/apm-fix+g01.patch","m02-g04a":"m02/patches/apm-fix+g04a.patch",
-           "m02-g01-g04a":"m02/patches/apm-fix+g01+g04a.patch"}
+           "m02-g01-g04a":"m02/patches/apm-fix+g01+g04a.patch",
+           # M02-T02/T03: the same sources plus the unit-metrics index fix (fc_unit_index read after
+           # both decodes, PR #9 port). Every formal kernel comparison from here on carries it.
+           "m02-t02":"m02/patches/apm-fix+metrics.patch","m02-t03":"m02/patches/apm-fix+g01+metrics.patch"}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
 TRACE = {"trace": "op-trace.patch", "trace-eager": "op-trace.patch"}
@@ -204,8 +210,15 @@ def build(sdk, case, env, jobs):
     if not marker.exists() and (directory/"CMakeCache.txt").exists():
         raise ValueError("Unidentified CMake cache. Move it aside first.")
     write(marker,bind)
-    r.run(["cmake","-G","Ninja","-S",src,"-B",directory,*options],env=env)
-    r.run(["cmake","--build",directory,"--target","llama-omni-server","--parallel",jobs],env=env)
+    # Another agent may be measuring on the one GPU right now: a compile would skew it. Wait for
+    # the BENCH lock (and for a build that holds BUILD) instead of starting on top of it.
+    import locks
+    lk=locks.wait_then_acquire_build(case)
+    try:
+        r.run(["cmake","-G","Ninja","-S",src,"-B",directory,*options],env=env)
+        r.run(["cmake","--build",directory,"--target","llama-omni-server","--parallel",jobs],env=env)
+    finally:
+        locks.release(lk)
     cache = (directory/"CMakeCache.txt").read_text(encoding="utf-8")
     for option in ("GGML_HIP:BOOL=ON", "GGML_HIP_GRAPHS:BOOL="+("OFF" if case=="graphs-off" else "ON")):
         if option not in cache.splitlines():

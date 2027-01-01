@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dist,startTrace,replay} from '../scripts/fc-bench.mjs';
+import {dist,quantile,startTrace,replay} from '../scripts/fc-bench.mjs';
 import {readWork} from '../scripts/board.mjs';
 
 const {work,manifest}=readWork('002-speed');
@@ -8,9 +8,14 @@ const input={input_id:'u0000'};
 const started={type:'response.unit.started',unit_index:7,input_id:'u0000'};
 const end={type:'response.unit.committed',unit_index:7};
 
-test('nearest rank p95 excludes missing values without changing genuine zero',()=>{
-  assert.deepEqual(dist([null,undefined]),{n:0,p50:null,p95:null});
-  assert.deepEqual(dist([0,2,1,null,9,NaN]),{n:4,p50:1,p95:9});
+test('client summary keeps nearest rank (legacy) and adds the formal linear quantiles',()=>{
+  assert.deepEqual(dist([null,undefined]),{n:0,p50:null,p95:null,p50_linear:null,p95_linear:null,quantile:'nearest_rank'});
+  const d=dist([0,2,1,null,9,NaN]);
+  assert.deepEqual([d.n,d.p50,d.p95,d.p50_linear,d.quantile],[4,1,9,1.5,'nearest_rank']);
+  assert.ok(Math.abs(d.p95_linear-7.95)<1e-9);
+  assert.equal(quantile([1,2,3,4,5],.95),4.8);              // numpy default, R type 7: same as the Mac reference
+  assert.equal(quantile([1,2,3,4,5],.95,'nearest_rank'),5);  // ceil(q*n)-1
+  assert.equal(quantile([0,1,2,9],.5,'nearest_rank'),1);          // differs from the Python legacy round(q*(n-1)) -> 2: why only linear is formal
 });
 
 test('delayed metrics and silent PCM are not speech evidence',()=>{

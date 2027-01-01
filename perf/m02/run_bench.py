@@ -45,6 +45,34 @@ def schedule(codes):
     return out
 
 
+def model_digest(models):
+    """SHA256 of the main GGUF from the ledger's hash cache (keyed by path); None when never hashed."""
+    cache = r.HOME / "m02" / "model_hashes.json"
+    main = models / "MiniCPM-o-5_5-Q4_K_M.gguf"
+    if cache.is_file():
+        hit = json.loads(cache.read_text(encoding="utf-8")).get(str(main))
+        if hit:
+            return hit["sha256"]
+    return None
+
+
+def load_record(folder, summary, result, identity, engine_pid):
+    """Before / during / after load picture of one trial and the validity verdict derived from it.
+    Only the trial's own engine is exempt: any other process on a compute engine counts as foreign,
+    including the user's resident Desktop engine if it were ever busy."""
+    adapter = (summary.get("engine_adapters") or [None])[0] if summary else None
+    snaps = []
+    for phase, rows in (("before", identity.get("gpu_busy_before") or []), ("after", result.get("gpu_busy_after") or [])):
+        for r in rows:
+            same = adapter is None or r.get("adapter") == adapter
+            snaps.append({**r, "phase": phase, "same_adapter_as_engine": same})
+    same_hot = [s for s in snaps if s["same_adapter_as_engine"] and str(s.get("pid")) != str(engine_pid) and float(s.get("pct") or 0) >= 5]
+    other_hot = [s for s in snaps if not s["same_adapter_as_engine"] and str(s.get("pid")) != str(engine_pid) and float(s.get("pct") or 0) >= 20]
+    during = bool(summary and summary.get("contaminated"))
+    return {"engine_adapter": adapter, "snapshots": snaps, "during": summary or None,
+            "contaminated": bool(same_hot or other_hot or during), "hot_snapshots": [*same_hot, *other_hot]}
+
+
 def gpu_busy(sample_s=2):
     """Share of any compute/3D engine busy during a short window, by adapter, for the validity flag."""
     cmd = (f"$s=(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -SampleInterval 1 -MaxSamples {sample_s + 1})[-1];"
@@ -90,9 +118,10 @@ def trial(args):
                 "numstat_sha256": hashlib.sha256(r.git(args.src, "diff", "--numstat", "HEAD").encode()).hexdigest()},
         "command": e000.command(Path("<bin>"), Path("<models>"), args.port, args.server_arg),
         "toggles": dict(kv.split("=", 1) for kv in args.set), "vendor_env": e000.vendor_keys(env),
-        "input_sha256": perf.sha(packet), "reference_sha256": perf.sha(e000.REFERENCE),
+        "input_sha256": perf.sha(packet), "reference_sha256": perf.sha(e000.REFERENCE), "model_sha256": model_digest(args.models),
         "work": args.work, "sessions": sessions, "interval_ms": args.interval, "port": args.port,
         "runner_sha256": perf.sha(Path(__file__)), "bench_sha256": perf.sha(ROOT / "perf/m02/bench.mjs"),
+        "agent": os.environ.get("M02_AGENT") or "agent",
         "fc_bench_sha256": perf.sha(ROOT / "scripts/fc-bench.mjs"), "engines_running": e000.engines(),
         "gpu_busy_before": gpu_busy(), "repo_head": r.git(ROOT, "rev-parse", "HEAD")}
     if args.dry_run:
@@ -100,9 +129,23 @@ def trial(args):
         return None
     if e000.listeners(args.port):
         raise RuntimeError(f"Port {args.port} already has a listener: {e000.listeners(args.port)}")
+    # Another agent may share this worktree and the GPU. Never measure on top of a compile, of
+    # another agent's engine, or inside another agent's benchmark: wait up to --wait-idle for them,
+    # then refuse with the name of the holder instead of producing a skewed number.
+    import locks
     deadline = time.monotonic() + args.wait_idle
-    while [e for e in e000.engines() if e not in identity["engines_running"]] and time.monotonic() < deadline:
+    while time.monotonic() < deadline:
+        busy = locks.wait_no_builders(0) or [e for e in e000.engines() if e not in identity["engines_running"]] or (
+            [locks.read("BENCH")] if locks.read("BENCH") else [])
+        if not busy:
+            break
         time.sleep(5)
+    still_builds = locks.wait_no_builders(0)
+    others = [e for e in e000.engines() if e not in identity["engines_running"]]
+    if still_builds or others or locks.read("BENCH"):
+        raise RuntimeError("GPU/CPU not idle for a measurement: compilers=%s other engines=%s bench lock=%s (wait-idle=%s s)" % (
+            still_builds, others, locks.read("BENCH"), args.wait_idle))
+    lock = locks.acquire("BENCH", args.label, wait_s=0, extra={"work": args.work, "port": args.port})
     folder = OUT / (str(time.time_ns()) + "-" + re.sub(r"[^A-Za-z0-9._-]", "_", args.label))
     folder.mkdir(parents=True)
     print("Private run directory:", folder, flush=True)
@@ -126,11 +169,11 @@ def trial(args):
                     result["failure"] = "listener is not the engine process"
                 else:
                     result["memory_mb"] = [{"t": 0, **(proc.memory_mb() or {})}]
+                    sampler = importlib.util.module_from_spec(importlib.util.spec_from_file_location(
+                        "collect_metrics", ROOT / "perf" / "m02" / "collect_metrics.py"))
+                    sampler.__spec__.loader.exec_module(sampler)
+                    sampling = threading.Event()
                     if args.metrics:
-                        sampler = importlib.util.module_from_spec(importlib.util.spec_from_file_location(
-                            "collect_metrics", ROOT / "perf" / "m02" / "collect_metrics.py"))
-                        sampler.__spec__.loader.exec_module(sampler)
-                        sampling = threading.Event()
                         sampler.start(proc.pid, folder / "metrics.csv", args.metrics_interval, sampling)
                     for n, s in enumerate(sessions):
                         box = {}
@@ -168,13 +211,17 @@ def trial(args):
                 if args.metrics:
                     sampling.set()
                     time.sleep(1)
-                    result["metrics"] = sampler.summarize(folder / "metrics.csv")
+                    result["metrics"] = sampler.name_pids(sampler.summarize(folder / "metrics.csv", proc.pid))
+                result["load"] = load_record(folder, result.get("metrics"), result, identity, proc.pid)
+                perf.write(folder / "load.json", e000.scrub(result["load"]))
         finally:
             proc.terminate()
             result["exit_code"] = proc.exit
             if proc.exit is not None and proc.exit > 0x7FFFFFFF:
                 result["exit_hex"] = f"0x{proc.exit & 0xFFFFFFFF:08X}"
             result["phases"]["exit"] = proc.runtime(app_dir, sdk, "exit") if proc.exit is None else {"modules": []}
+            result["load_during_build"] = bool(locks.wait_no_builders(0))
+            locks.release(lock)
     result["gpu_busy_after"] = gpu_busy()
     prof = [line for line in (folder / "server.log").read_text(encoding="utf-8", errors="replace").splitlines() if "[prof]" in line]
     (folder / "prof.txt").write_text("\n".join(prof), encoding="utf-8")
@@ -182,7 +229,7 @@ def trial(args):
     brief = [{k: v for k, v in s.items() if k != "counts"} for s in result["sessions"]]
     print(json.dumps(e000.scrub({"label": args.label, "health_s": result.get("health_s"), "stage_completed": result.get("stage_completed"),
                                  "failure": result.get("failure"), "exit_code": result.get("exit_code"), "prof_lines": len(prof),
-                                 "sessions": brief}), ensure_ascii=False)[:6000])
+                                 "load_valid": not (result.get("load") or {}).get("contaminated"), "sessions": brief}), ensure_ascii=False)[:6000])
     for name, phase in result["phases"].items():
         print(name + ": " + ", ".join(f"{m['name']}[{m['category']} {m['version'] or '-'}]" for m in phase["modules"] if m["name"] != e000.EXE))
     return folder
@@ -208,9 +255,10 @@ def main():
     parser.add_argument("--timeout", type=int, default=600, help="per session")
     parser.add_argument("--health", type=int, default=300)
     parser.add_argument("--settle", type=float, default=3)
-    parser.add_argument("--wait-idle", type=int, default=0)
+    parser.add_argument("--wait-idle", type=int, default=0, help="seconds to wait for other agents' builds/benchmarks before refusing")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--metrics", action="store_true", help="sample CPU/GPU/NPU/memory counters of the engine into metrics.csv")
+    parser.add_argument("--metrics", action=argparse.BooleanOptionalAction, default=True,
+                        help="sample CPU/GPU/NPU/memory counters of the engine into metrics.csv and write load.json (default on)")
     parser.add_argument("--metrics-interval", type=float, default=1.0)
     args = parser.parse_args()
     trial(args)

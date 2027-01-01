@@ -11,10 +11,19 @@ const fields=['wall_clock_ms','queue_wait_ms','prefill_submit_ms','generate_ms',
   'cost_tts_prep_ms','cost_tts_ms','cost_token2wav_ms','vision_tokens','kv_cache_length','non_spoken_steps'];
 const ms=x=>Math.round(x*1000)/1000;
 
-export function dist(xs) {
+// Quantile definitions. "linear" (numpy default, R type 7) is the formal one on every platform and
+// the one the Mac reference uses; "nearest_rank" is what every client summary before 2027-01-02 used.
+export function quantile(xs,q,method='linear') {
   const values=xs.filter(Number.isFinite).sort((a,b)=>a-b);
-  const at=q=>values[Math.ceil(q*values.length)-1]??null;
-  return {n:values.length,p50:at(.5),p95:at(.95)};
+  if(!values.length)return null;
+  if(method==='nearest_rank')return values[Math.max(0,Math.ceil(q*values.length)-1)];  // the client's historical definition (ceil(q*n)-1)
+  const h=(values.length-1)*q,lo=Math.floor(h),hi=Math.min(lo+1,values.length-1);
+  return values[lo]+(values[hi]-values[lo])*(h-lo);
+}
+export function dist(xs) {
+  const values=xs.filter(Number.isFinite);
+  return {n:values.length,p50:quantile(xs,.5,'nearest_rank'),p95:quantile(xs,.95,'nearest_rank'),
+    p50_linear:quantile(xs,.5),p95_linear:quantile(xs,.95),quantile:'nearest_rank'};
 }
 
 export function startTrace(work,manifest) {
