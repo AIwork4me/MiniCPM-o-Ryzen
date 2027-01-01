@@ -26,6 +26,22 @@ class WindowsPerf(unittest.TestCase):
         with self.assertRaises(ValueError):
             perf.prepare_env(self.root,"apm-device",None,parent)
 
+    def test_device_pin_does_not_mask_runtime_switch(self):
+        for case,key,value in [("vision-fa-off","OMNI_O5_VPM_FLASH_ATTN","0"),
+                               ("graphs-env-off","GGML_CUDA_DISABLE_GRAPHS","1"),
+                               ("vision-cpu","OMNI_VISION_CPU","1")]:
+            env=perf.prepare_env(self.root,case,"ROCm0",{"GGML_CUDA_GRAPH_OPT":"1","omni_fc_trace":"1"})
+            self.assertEqual(env["MTMD_BACKEND_DEVICE"],"ROCm0")
+            self.assertEqual(env[key],value)
+            self.assertNotIn("GGML_CUDA_GRAPH_OPT",env)
+            self.assertNotIn("omni_fc_trace",env)
+
+    def test_metrics_has_the_same_audio_fix_as_baseline(self):
+        chain=perf.patches("apm-metrics")
+        self.assertEqual(chain[:-1],perf.patches("apm-fix"))
+        self.assertEqual(chain[-1].name,"fc-metrics-index.patch")
+        self.assertNotEqual(perf.build_dir("apm-metrics"),perf.build_dir("apm-fix"))
+
     def test_device_library_env_from_sdk(self):
         bitcode=self.root/"lib"/"llvm"/"amdgcn"/"bitcode"
         self.assertNotIn("HIP_DEVICE_LIB_PATH",perf.prepare_env(self.root,"base",None,{}))
