@@ -1,0 +1,30 @@
+{
+ "stage": "V03 - vision tower on the XDNA 2 NPU through VitisAIExecutionProvider (onnxruntime-vitisai 1.23.3, Ryzen AI 1.7.1, driver 32.0.20102.3930)",
+ "result": "NEGATIVE for float models: the EP assigned 0 of 532/532 nodes (part A) and 0 of 532/532 (part B) to the NPU; everything ran on CPUExecutionProvider",
+ "what_was_tried": [
+  {
+   "attempt": "single FP32 ONNX (1944 nodes, 2.19 GB weights as Constant nodes)",
+   "outcome": "EP compiler fatal: 'Graph exceeded maximum protobuf size of 2GB: 2190073217'"
+  },
+  {
+   "attempt": "single FP16 ONNX (weights/IO float16)",
+   "outcome": "EP compiler fatal: MoveSemanticallyUselessOpPass.cpp:143 'do not support this data type'"
+  },
+  {
+   "attempt": "split FP32 into two ONNX (A: patch embed + blocks 0-6 + window merger + blocks 7-13, 1.2 GB; B: blocks 14-26 + final merger, 0.9 GB), chained sessions",
+   "outcome": "session creation 142 s + 110 s; partition report A and B: all 532 nodes -> CPU, 0 -> NPU; output numerically exact (cos 1.0) because it is the CPU EP; median 2478 ms/run = pure CPU"
+  },
+  {
+   "attempt": "same part B with Constant nodes converted to graph initializers (365 initializers)",
+   "outcome": "still all 64/64 nodes on CPU for the small one-block half (split 26) and all 532 for the 13-block half"
+  },
+  {
+   "attempt": "FP16 with initializers",
+   "outcome": "same 'do not support this data type' fatal, 1165/1165 CPU"
+  }
+ ],
+ "diagnosis": "The EP's embedded VAIP pattern configuration is built around QDQ-quantised graphs (passes qconv2matmul, qgemmv, qmha, qmatmul, ...; STX overlays named *_a8w8_qdq, *_a16w8_qdq, *_a16w16) plus a few fused float patterns (matmul_add_fusion, flatmlp, mha). The Ryzen AI quicktest model that earlier showed 398/400 nodes on the NPU is itself an INT8 QDQ model. A plain exported FP32/FP16 ViT matches none of the float patterns.",
+ "next": "V04: INT8 QDQ quantisation with AMD Quark (config XINT8, real-frame calibration, perf/m02/npu/vpm_v04_quark.py); V05: mixed A16W8; V03-alt: Quark BF16. FastFlowLM path A stays blocked by the NPU driver.",
+ "inputs": "synthetic coreml_test strip (deterministic), position rows gathered from the GGUF table; identical feeds across attempts",
+ "latency_note": "no NPU time was measured because nothing ran on the NPU; the 2.1-2.5 s figures are CPUExecutionProvider FP32 with the host loaded by a screensaver and a compile"
+}

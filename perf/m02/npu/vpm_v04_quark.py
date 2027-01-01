@@ -1,0 +1,64 @@
+"""V04 / V05 / V03-alt - quantise the vision tower ONNX with AMD Quark for the XDNA 2 NPU.
+
+    <vcvars64> <venv-vpm>/python perf/m02/npu/vpm_v04_quark.py --model <fp32 onnx> --calib <calib.npz> --out <dir> --config XINT8|A16W8|BF16
+
+XINT8 = INT8 activations and weights, power-of-two scales, QDQ (the format the VitisAI EP's pattern
+config is built around); A16W8 = BF16 activations with INT8 weights (mixed); BF16 = plain bfloat16.
+Calibration runs the FP32 model on real frames (vpm_calib.py). The quantised model is then measured
+and checked by vpm_v05_eval.py (NPU placement, latency, agreement with the FP32 references).
+Run from a vcvars64 shell: Quark compiles its custom-op library once with cl.exe.
+"""
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+
+class Reader:
+    """One feed per calibration frame; Quark/ORT CalibrationDataReader protocol."""
+    def __init__(self, pixels, pos):
+        self.pixels, self.pos, self.i = pixels, pos, 0
+
+    def get_next(self):
+        if self.i >= len(self.pixels):
+            return None
+        feed = {"pixels": self.pixels[self.i:self.i + 1], "pos": self.pos[self.i:self.i + 1]}
+        self.i += 1
+        return feed
+
+    def rewind(self):
+        self.i = 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--model", type=Path, required=True)
+    ap.add_argument("--calib", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--config", default="XINT8", choices=("XINT8", "A16W8", "A8W8", "BF16", "BFP16", "S16S8"))
+    ap.add_argument("--frames", type=int, default=24, help="calibration frames to use")
+    args = ap.parse_args()
+    from quark.onnx import ModelQuantizer
+    from quark.onnx.quantization.config.custom_config import get_default_config
+    data = np.load(args.calib)
+    reader = Reader(data["pixels"][:args.frames], data["pos"][:args.frames])
+    config = get_default_config(args.config)
+    config.use_external_data_format = True
+    args.out.mkdir(parents=True, exist_ok=True)
+    out_model = args.out / f"vpm_o5_vit_{args.config.lower()}.onnx"
+    quantizer = ModelQuantizer(config)
+    t0 = time.perf_counter()
+    quantizer.quantize_model(str(args.model), str(out_model), calibration_data_reader=[reader])
+    dt = time.perf_counter() - t0
+    total = out_model.stat().st_size + sum(p.stat().st_size for p in args.out.glob(out_model.name + "*") if p != out_model)
+    report = {"stage": f"Quark {args.config} quantisation", "config": args.config, "frames": args.frames, "seconds": round(dt, 1),
+              "model": out_model.name, "total_mb": round(total / 1e6), "files": sorted(p.name for p in args.out.glob("*"))[:4]}
+    (args.out / f"quant_{args.config.lower()}.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(json.dumps(report, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
