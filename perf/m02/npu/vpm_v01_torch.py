@@ -61,11 +61,14 @@ def main():
     pos_idx, ne_pos, _ = read_dump(args.dump, args.seq, "positions", np.int32)
     emb, ne_emb, _ = read_dump(args.dump, args.seq, "embeddings", np.float32)
     print(f"dump: inp_raw ne={ne_px} ({px.size} elems), positions ne={ne_pos}, embeddings ne={ne_emb} ({emb.size} elems)")
-    # ggml ne[0] is the fastest axis. inp_raw is [3*patch*patch, n_patch]: one channel-major patch per column,
-    # which is exactly the strip layout the exporter's forward() reshapes from.
-    assert px.size == 3 * patch * patch * n_patch, (px.size, n_patch)
-    strip = px.reshape(1, 3, patch, n_patch, patch) if ne_px[0] == 3 * patch * patch else px.reshape(n_patch, 3 * patch * patch).T.reshape(1, 3, patch, n_patch, patch)
-    strip = np.ascontiguousarray(strip.transpose(0, 3, 1, 2, 4).reshape(1, n_patch, 3 * patch * patch))
+    # ggml ne[0] is the fastest axis. The packed graph's inp_raw is [n_patch*14, 14, 3] (x = patch*14+pj,
+    # then patch row, then channel), which is exactly the strip layout the exporter's forward() reshapes.
+    if ne_px[1:3] == [patch, 3] and ne_px[0] == n_patch * patch:
+        strip = px.reshape(1, 3, patch, n_patch * patch)
+    elif ne_px[0] == 3 * patch * patch:
+        strip = np.ascontiguousarray(px.reshape(n_patch, 3, patch, patch).transpose(1, 2, 0, 3)[None])
+    else:
+        raise SystemExit(f"inp_raw layout {ne_px} is not the packed strip")
     table = t["v.position_embd.weight"]                     # [rows, dim] in torch (reversed ne) order
     pos = table[pos_idx.reshape(-1)].reshape(1, n_patch, g["dim"]).astype(np.float32)
     inp = (torch.from_numpy(strip).float(), torch.from_numpy(pos).float())
