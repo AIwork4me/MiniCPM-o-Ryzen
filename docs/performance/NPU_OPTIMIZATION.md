@@ -34,6 +34,15 @@ NPU 塔单帧成本 ≈1.1 s@720p；GPU VPM ≈315 ms/单元（E000）。NPU 路
 4. 正确性：同像素/同 patch 排布/同位置索引/同 token 数量与顺序；中间层对齐；最终 embedding Cosine、Relative L2、Max Abs；真实视觉问答准确率。**冻结质量容差后再比较性能。**
 5. 不为提速裁剪画面、降低视觉输入或改变 token 数。
 
-## 5. 结果（待填）
+## 5. 结果
 
-每条进入账本；本文只保留采纳/否决摘要（收益毫秒、质量容差、证据路径）。
+### 5.1 NPU 可用性实证（2026-01-02，PASS）
+
+- 私有 Python 3.12.16 venv（`.local/m02/venv-npu`）从 `C:\Program Files\RyzenAI\1.7.1` 本地 wheel 安装 `onnxruntime_vitisai 1.23.3.dev20260320`、`onnxruntime_providers_ryzenai 0.11.1`、`voe 1.7.1` 等，`ort.get_available_providers()` = `['VitisAIExecutionProvider','DmlExecutionProvider','CPUExecutionProvider']`。零下载、零系统改动。
+- 官方 `quicktest.py`：`Detected NPU type: STX` → `Test Finished`（现有驱动 32.0.20102.3930 即可，不需要升级）。
+- **算子归属证据**（[evidence/npu/ryzenai-1.7.1-quicktest-ep-check.json](../../perf/m02/evidence/npu/ryzenai-1.7.1-quicktest-ep-check.json)，`XLNX_ONNX_EP_REPORT_FILE` 分区报告）：Ryzen AI 的 `test_model.onnx` 400 个节点 → **NPU 398**、`VITIS_EP_CPU` 2（输入 QuantizeLinear、输出 DequantizeLinear）；首次会话创建（编译）38.7 s，运行 3.0–4.6 ms。这是 Ryzen AI 的测试模型，不是 MiniCPM-o；它证明的是"EP 在本机把算子放到 NPU 执行"的链路可用。
+- 坑：EP 用 `std::ofstream` 写缓存/报告，`cache_dir` 与 `XLNX_ONNX_EP_REPORT_FILE` 必须是绝对 Windows 路径；`RYZEN_AI_INSTALLATION_PATH` 与 `PATH` 前置 `deployment`、`xrt` 目录。工具：[perf/m02/npu/ep_check.py](../../perf/m02/npu/ep_check.py)。
+
+### 5.2 后续（NOT_TESTED）
+
+N02：O5 ViT（`convert_o5_vit_coreml.py` 结构）→ ONNX external data → 三方参考 → VitisAI EP 编译（记录编译耗时、NPU/CPU 归属、回退耗时、端到端时间、与 GPU 并发影响）。N01：FastFlowLM 视觉塔（xclbin 与本机驱动的匹配待验证）。每条进入账本；本文只保留采纳/否决摘要（收益毫秒、质量容差、证据路径）。

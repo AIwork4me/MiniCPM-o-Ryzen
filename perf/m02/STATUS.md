@@ -44,12 +44,14 @@
 | B0 基线（两模式、两素材、切换成本） | 完成 | `.local/m02/runs/`、`experiments.jsonl`（5 条） |
 | Phase 1 工具：bench / run_bench / analyze_latency / ledger / collect_metrics / cross_platform stats | 完成（待接入 run_bench 自动采样） | `perf/m02/` |
 | 客户端模式选择 | 代码完成，真人体验 NOT_TESTED | `windows-native/App.cs`、`Session.cs` |
-| 上游 MoE 补丁取回（AMD PR 25/32/39/63） | 完成（参考补丁，需手工移植到 de250a94） | `perf/m02/patches/upstream/` |
-| Phase 2–10 | NOT_TESTED | — |
+| 上游 MoE 补丁取回（AMD PR 25/32/39/63） | 完成（已手工移植 G01/G04a） | `perf/m02/patches/` |
+| NPU 可用性实证（Ryzen AI 1.7.1 quicktest + EP 分区报告：400 节点 → NPU 398） | PASS | `docs/performance/NPU_OPTIMIZATION.md` §5.1、`evidence/npu/` |
+| Phase 2 G01（PR 39 移植）构建 | 进行中 | `.local/perf/hip-m02-g01` |
+| Phase 2（G01 构建中）、Phase 3–10 | NOT_TESTED | — |
 
 ## 验收 A–O
 
-A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE 预填充 kernel 与解码发射数，E000 op-trace + B0 服务时间）· C–L NOT_TESTED · M 进行中（Draft PR #12）· N 进行中 · O NOT_TESTED。挑战结论：NO_VALID_GAIN（尚未有优化）。
+A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE 预填充 kernel 与解码发射数，E000 op-trace + B0 服务时间）· C 进行中（G01）· D–L NOT_TESTED · M 进行中（Draft PR #12）· N 进行中 · O NOT_TESTED。挑战结论：NO_VALID_GAIN（尚未有优化）。
 
 ## 已发现问题
 
