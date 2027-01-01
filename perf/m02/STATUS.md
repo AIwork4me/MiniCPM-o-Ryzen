@@ -1,6 +1,6 @@
 # M02 · STATUS
 
-更新：2027-01-02 02:55（Phase 0 完成；G01 采纳；G04a 否决；M02.1 P0 测量体系修复：统计/账本/配对/负载监控/Mac 复算已提交，计时修复 T02 首会话 19 metrics/0 issues；**GPU 测量被 OLED Care 屏保阻断，pipeline 等待干净窗口**）。详见 [M02_P0_MEASUREMENT](../../docs/performance/M02_P0_MEASUREMENT.md)、[MAC_PARITY_AUDIT](../../docs/performance/MAC_PARITY_AUDIT.md)。并发代理协调见 [LOCKS.md](LOCKS.md)。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
+更新：2027-01-02 03:45（Phase 0 完成；G01 采纳；G04a 否决；M02.1 P0 测量体系修复：统计/账本/配对/负载监控/Mac 复算已提交，计时修复 T02 首会话 19 metrics/0 issues；**GPU 测量被 OLED Care 屏保阻断，pipeline 等待干净窗口**）。详见 [M02_P0_MEASUREMENT](../../docs/performance/M02_P0_MEASUREMENT.md)、[MAC_PARITY_AUDIT](../../docs/performance/MAC_PARITY_AUDIT.md)。并发代理协调见 [LOCKS.md](LOCKS.md)。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
 
 ## 当前环境（实测，见 [environment.json](environment.json)）
 
@@ -86,7 +86,7 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 - 提交：`4efd9cd`（Phase 0 完成、G01 采纳、NPU/OpenVINO 可用性 PASS）。工作树 `../m02-perf`；私有 `.local`（junction models/toolchain；engine 克隆 de250a94，origin 已设为 OpenBMB URL；`perf/src-m02-*` 为构建用 worktree；`m02/runs` 证据；`m02/venv-npu`、`m02/venv-ov`）。
 - **并发代理**：2027-01-02 01:50 起两个代理（Windows Codex、ZCode）在同一工作树推进 M02.1。规则与分工写在 [LOCKS.md](LOCKS.md)：`run_bench.py` 持 `BENCH.lock`，检测到编译进程/他人引擎/他人基准时拒绝测量；`perf_ryzen.py build` 等 `BENCH.lock` 释放后再取 `BUILD.lock`。Git 只暂存各自文件。
 - G04a / G01+G04a 的 run 由 ZCode 会话的链产出（`G04a-002-agent`、`G01G04a-002-agent`），Codex 会话复算并记账（`1ce7ebd`）。
-- ZCode 当前：T01（原始 B0 二进制 + 当前客户端）已完成（末会话被屏保污染）；T02 被屏保污染作废（`evidence/load/T02-002-agent-contaminated.json`）；`.local/m02/pipeline_t.sh` 在后台排队：T01b/T02/T03 + 001/chat/switch/x3 验证矩阵 + 两个归因运行，每个运行最多等 12 小时干净窗口（`locks.screensavers()` / 编译 / 他人引擎 / BENCH 锁任一存在即等待）。归因构建 `m02-attrib-b0`/`m02-attrib-g01` 正在重建（首版 `mmq-trace`/`vision-dump` 的 C 字符串转义错误已修，四个 TU 单独编译检查通过）。Phase 4：`venv-vpm`（torch cpu + onnx + Ryzen AI ORT）就绪，V01（PyTorch FP32）/V02（ONNX + ORT CPU，cos 0.9999999）通过，V03（NPU）编译中。llama-bench 已在 `hip-m02-t03/bin` 构建完成（Decode D00 / G03 微基准用）。Codex 自 `1ce7ebd` 后无新提交。
+- ZCode 当前（03:45）：GPU 测量仍被 OLED Care 屏保阻断，`.local/m02/pipeline_t.sh` 在后台等待干净窗口（T01b/T02/T03 + 验证矩阵 + 两个归因运行；归因引擎 `m02-attrib-b0`/`m02-attrib-g01` 已构建成功）。CPU 侧已完成：Phase 7 原生摄像头客户端第一增量（`windows-native/Camera.cs`，Media Foundation，`8af353c`，self-test/window-test 通过，真实摄像头 NOT_TESTED）；Phase 4：V01/V02 通过、V03 浮点模型上 NPU 为阴性（EP 把 532/532 节点放 CPU，`evidence/npu/v03-float-model-negative.json`）、Quark XINT8 量化运行中；Phase 5：APM（Whisper large-v3 encoder）PyTorch/ONNX 模型就绪，OpenVINO C02–C04 基准运行中。Codex 自 `1ce7ebd` 后无新提交。
 - 用户 Desktop 实例（PID 18536/59620/66332）全程未动。
 
 - 分支/提交：`perf/m02-ryzen-heterogeneous` @ 最新 PR #12 提交；工作树 `../m02-perf`；私有 `.local`（junction: models/toolchain；engine 克隆 de250a94；fixtures；m02/runs、m02/packets）。
