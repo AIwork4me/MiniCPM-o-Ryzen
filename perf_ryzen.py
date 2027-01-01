@@ -16,7 +16,9 @@ import wave
 import ryzen as r
 
 PERF = r.HOME / "perf"
-PATCHED = {"apm-igpu":"tools/omni/audition.cpp","projector-igpu":"tools/omni/omni.cpp"}
+# Experiment patches live under perf/; values are paths relative to it (E000 ones under e000/).
+PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
+           "apm-fix":"e000/audio-6da8aec9.patch","encoders":"e000/encoder-order.patch","vision-fix":"e000/vision-708c31d7.patch"}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
 TRACE = {"trace": "op-trace.patch", "trace-eager": "op-trace.patch"}
@@ -124,7 +126,7 @@ def patches(case):
     """Shared Windows compatibility fix first (every case), then the one experiment."""
     chain = [COMPAT] if COMPAT.is_file() else []
     if case in PATCHED:
-        chain.append(r.ROOT/"perf"/(case+".patch"))
+        chain.append(r.ROOT/"perf"/PATCHED[case])
     elif case in TRACE:
         chain.append(r.ROOT/"perf"/TRACE[case])
     return chain

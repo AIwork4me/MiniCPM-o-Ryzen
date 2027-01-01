@@ -9,6 +9,8 @@ import {readWork,root} from '../../scripts/board.mjs';
 const [folder,file,id,port,limit]=process.argv.slice(2);
 if(!folder||!file||!id||!Number(port)) throw Error('Usage: sniff.mjs <runDir> <inputs.json> <workId> <port> [units]');
 const {work,manifest}=readWork(id);
+// SNIFF_PROMPT_FILE swaps only the work prompt text, to compare prompt wording without editing the brief.
+if(process.env.SNIFF_PROMPT_FILE) work.prompt=fs.readFileSync(process.env.SNIFF_PROMPT_FILE,'utf8');
 const reference=fs.readFileSync(join(root,'.local/engine/tools/omni/assets/default_ref_audio/default_ref_audio.wav'));
 if(reference.toString('ascii',0,4)!=='RIFF') throw Error('Reference audio required');
 const inputs=JSON.parse(fs.readFileSync(file,'utf8')).slice(0,Number(limit)||Infinity);
@@ -21,7 +23,7 @@ const init={type:'session.init',payload:{mode:'full_duplex',fc_duplex:true,input
 const origin=performance.now(), out=fs.createWriteStream(join(folder,'events.ndjson'));
 const log=object=>out.write(JSON.stringify(object)+'\n');
 const socket=new WebSocket('ws://127.0.0.1:'+port+'/backend');
-let sent=0, committed=0, created=false, timer, tick, tail;
+let sent=0, committed=0, created=false, closing=false, timer, tick, tail;
 const finish=why=>{
   clearTimeout(timer); clearTimeout(tick); clearTimeout(tail);
   log({ms:Math.round(performance.now()-origin),event:'client.'+why,sent,committed});
@@ -52,7 +54,7 @@ socket.onmessage=({data})=>{
     },1000);
   } else if(e.type==='response.unit.committed') {
     committed++;
-    if(committed===inputs.length) tail=setTimeout(()=>{send({type:'session.close'});},5000);
-  } else if(e.type==='session.closed') return finish(created?'closed-by-server':'closed');
-  else if(e.type==='error') { clearTimeout(tick); tail=setTimeout(()=>{send({type:'session.close'});},2000); }
+    if(committed===inputs.length) tail=setTimeout(()=>{closing=true; send({type:'session.close'});},5000);
+  } else if(e.type==='session.closed') return finish(closing?'drained':created?'closed-by-server':'closed');
+  else if(e.type==='error') { clearTimeout(tick); tail=setTimeout(()=>{closing=true; send({type:'session.close'});},2000); }
 };

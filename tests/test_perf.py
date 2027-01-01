@@ -83,7 +83,9 @@ class WindowsPerf(unittest.TestCase):
         self.assertEqual(set(b)-set(alt),{"-DGGML_HIP_GRAPHS=ON"})
         self.assertEqual(set(alt)-set(b),{"-DGGML_HIP_GRAPHS=OFF"})
         self.assertIn("-DGPU_TARGETS=gfx1151",b)
-        self.assertEqual(len({perf.build_dir(c) for c in ("base","graphs-off",*perf.PATCHED)}),4)
+        self.assertEqual(len({perf.build_dir(c) for c in ("base","graphs-off",*perf.PATCHED)}),2+len(perf.PATCHED))
+        for case, rel in perf.PATCHED.items():
+            self.assertEqual(perf.patches(case)[-1], perf.r.ROOT/"perf"/rel)
 
     def make_wav(self,count=16000):
         with wave.open(str(self.root/"0000.wav"),"wb") as w:
