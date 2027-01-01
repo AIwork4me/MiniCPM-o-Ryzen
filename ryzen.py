@@ -58,10 +58,23 @@ def checkout(dest, repo, ref):
         raise RuntimeError(f"Review tracked patches in {dest} before using a stock build.")
 
 
+def hip_source():
+    """Distinguish a real HIP install from unrelated conda hipconfig scripts."""
+    path = os.environ.get("HIP_PATH") or ""
+    if path and (Path(path)/"bin"/"hipconfig.exe").is_file():
+        return path, "HIP_PATH"
+    where = shutil.which("hipconfig")
+    if where and "conda" not in where.lower() and (Path(where).parent.parent/"bin"/"hipcc.exe").exists():
+        return str(Path(where).parent.parent), "PATH"
+    return "", "missing"
+
+
 def doctor():
+    hip_path, hip_origin = hip_source()
     report = {"os":platform.system(), "arch":platform.machine(),
               "python": platform.python_version(),
               "free_GiB":round(shutil.disk_usage(ROOT).free/GIB, 1),
+              "hip_path":hip_path, "hip_source":hip_origin,
               "found":{x:bool(shutil.which(x)) for x in
                        ("git","node","pnpm","cmake","ninja","cl","clang++","hipconfig","vulkaninfo","glslc","curl","gh")}}
     if os.name == "nt":

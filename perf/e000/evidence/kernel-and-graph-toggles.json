@@ -1,0 +1,1151 @@
+{
+  "note": "Sanitized E000 cold-start trials. Times in seconds; paths and dumps stay local.",
+  "runs": [
+    {
+      "debug": false,
+      "replay": null,
+      "tts_audio": [],
+      "label": "E1-base-sniff10",
+      "stage": "sniff",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 0.0,
+      "client_s": 79.4,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 78843,
+        "event": "client.drained",
+        "sent": 10,
+        "committed": 10
+      },
+      "event_count": 127,
+      "crash": null,
+      "first_chance": null,
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "debug": false,
+      "replay": null,
+      "tts_audio": [],
+      "label": "E1-cublas-sniff10",
+      "stage": "sniff",
+      "runtime": "R1",
+      "exe_sha256": "5650d72180ace5c0",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 0.0,
+      "client_s": 84.8,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 84269,
+        "event": "client.drained",
+        "sent": 10,
+        "committed": 10
+      },
+      "event_count": 124,
+      "crash": null,
+      "first_chance": null,
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "5650d72180ace5c0"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "debug": false,
+      "replay": null,
+      "tts_audio": [],
+      "label": "E2-graphopt-sniff10",
+      "stage": "sniff",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0",
+        "GGML_CUDA_GRAPH_OPT": "1"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 0.0,
+      "client_s": 72.8,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 72298,
+        "event": "client.drained",
+        "sent": 10,
+        "committed": 10
+      },
+      "event_count": 127,
+      "crash": null,
+      "first_chance": null,
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "debug": false,
+      "replay": null,
+      "tts_audio": [],
+      "label": "E3-B0F-sniff10",
+      "stage": "sniff",
+      "runtime": "R1",
+      "exe_sha256": "675b7234f250d257",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "2dbe8391613258ed",
+      "toggles": {},
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 0.0,
+      "client_s": 69.2,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 68707,
+        "event": "client.drained",
+        "sent": 10,
+        "committed": 10
+      },
+      "event_count": 127,
+      "crash": null,
+      "first_chance": null,
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "675b7234f250d257"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "debug": false,
+      "replay": null,
+      "tts_audio": [],
+      "label": "E3-variants-sniff10",
+      "stage": "sniff",
+      "runtime": "R1",
+      "exe_sha256": "d4e177f91c88f229",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "c078e5e16132203e",
+      "toggles": {},
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 0.0,
+      "client_s": 68.9,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 68565,
+        "event": "client.drained",
+        "sent": 10,
+        "committed": 10
+      },
+      "event_count": 127,
+      "crash": null,
+      "first_chance": null,
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4e177f91c88f229"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "debug": false,
+      "replay": [
+        {
+          "index": 0,
+          "warmup": true,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 16871.403,
+            "p95": 33880.924
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12053.079,
+            "p95": 31678.877
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 21683.382,
+            "p95": 34113.425
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 21683.382,
+            "p95": 34113.425
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2433.7681,
+            "p95": 5252.2302
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 519.208,
+            "p95": 519.501
+          },
+          "cost_token2wav_ms": {
+            "n": 12,
+            "p50": 0.4428,
+            "p95": 642.0342
+          }
+        },
+        {
+          "index": 1,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 16300.539,
+            "p95": 32618.193
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 11536.004,
+            "p95": 30484.795
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 21256.619,
+            "p95": 32964.392
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 21256.619,
+            "p95": 32964.392
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2444.7838,
+            "p95": 5147.8162
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 521.183,
+            "p95": 545.601
+          },
+          "cost_token2wav_ms": {
+            "n": 12,
+            "p50": 3.9949,
+            "p95": 600.419
+          }
+        },
+        {
+          "index": 2,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17507.602,
+            "p95": 33859.574
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12555.961,
+            "p95": 31651.646
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 22622.169,
+            "p95": 34511.733
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 22622.169,
+            "p95": 34511.733
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2421.3159,
+            "p95": 5358.7711
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 535.783,
+            "p95": 535.965
+          },
+          "cost_token2wav_ms": {
+            "n": 12,
+            "p50": 0.5063,
+            "p95": 633.5263
+          }
+        },
+        {
+          "index": 3,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17337.817,
+            "p95": 33595.52
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12585.733,
+            "p95": 31564.661
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 22183.987,
+            "p95": 34067.855
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 22183.987,
+            "p95": 34067.855
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2410.6931,
+            "p95": 5243.1816
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 550.248,
+            "p95": 560.602
+          },
+          "cost_token2wav_ms": {
+            "n": 11,
+            "p50": 0.5491,
+            "p95": 1.704
+          }
+        },
+        {
+          "index": 4,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17622.808,
+            "p95": 34083.334
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12556.28,
+            "p95": 32125.433
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 22314.313,
+            "p95": 34546.399
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 22314.313,
+            "p95": 34546.399
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2424.3851,
+            "p95": 5538.7101
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 536.752,
+            "p95": 545.699
+          },
+          "cost_token2wav_ms": {
+            "n": 13,
+            "p50": 0.4073,
+            "p95": 713.081
+          }
+        },
+        {
+          "index": 5,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17690.633,
+            "p95": 33916.263
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12716.769,
+            "p95": 31778.022
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 22742.777,
+            "p95": 34567.517
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 22742.777,
+            "p95": 34567.517
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2361.6654,
+            "p95": 5381.6772
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 539.821,
+            "p95": 544.295
+          },
+          "cost_token2wav_ms": {
+            "n": 11,
+            "p50": 0.4706,
+            "p95": 0.7763
+          }
+        },
+        {
+          "index": 6,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17466.798,
+            "p95": 34070.242
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12482.232,
+            "p95": 32002.37
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 22379.043,
+            "p95": 34452.68
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 22379.043,
+            "p95": 34452.68
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2464.2984,
+            "p95": 5397.6885
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 532.455,
+            "p95": 548.096
+          },
+          "cost_token2wav_ms": {
+            "n": 13,
+            "p50": 0.4244,
+            "p95": 700.0665
+          }
+        },
+        {
+          "index": 7,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17490.743,
+            "p95": 33503.429
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12680.717,
+            "p95": 31281.886
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 22223.168,
+            "p95": 34355.358
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 22223.168,
+            "p95": 34355.358
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2528.2406,
+            "p95": 5327.1779
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 512.907,
+            "p95": 516.959
+          },
+          "cost_token2wav_ms": {
+            "n": 12,
+            "p50": 0.5974,
+            "p95": 602.5355
+          }
+        },
+        {
+          "index": 8,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 12,
+          "signal_chunks": 12,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17584.908,
+            "p95": 33913.473
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12581.041,
+            "p95": 31795.351
+          },
+          "pcm_ms": {
+            "n": 12,
+            "p50": 22243.713,
+            "p95": 34516.018
+          },
+          "signal_ms": {
+            "n": 12,
+            "p50": 22243.713,
+            "p95": 34516.018
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2423.2179,
+            "p95": 5449.8026
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 540.058,
+            "p95": 540.575
+          },
+          "cost_token2wav_ms": {
+            "n": 12,
+            "p50": 0.6086,
+            "p95": 1901.1394
+          }
+        },
+        {
+          "index": 9,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17315.173,
+            "p95": 33859.384
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12315.497,
+            "p95": 31616.802
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 22387.351,
+            "p95": 34486.6
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 22387.351,
+            "p95": 34486.6
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2465.4074,
+            "p95": 5453.9979
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 530.517,
+            "p95": 542.5
+          },
+          "cost_token2wav_ms": {
+            "n": 13,
+            "p50": 1.8323,
+            "p95": 633.4385
+          }
+        },
+        {
+          "index": 10,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17684.804,
+            "p95": 34010.975
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12554.951,
+            "p95": 31803.416
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 23242.105,
+            "p95": 34673.045
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 23242.105,
+            "p95": 34673.045
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2445.0852,
+            "p95": 5533.892
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 533.679,
+            "p95": 543.079
+          },
+          "cost_token2wav_ms": {
+            "n": 13,
+            "p50": 0.4118,
+            "p95": 709.6526
+          }
+        },
+        {
+          "index": 11,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17237.764,
+            "p95": 33648.186
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12167.556,
+            "p95": 31565.509
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 22022.921,
+            "p95": 34147.03
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 22022.921,
+            "p95": 34147.03
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2398.9163,
+            "p95": 5488.2542
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 535.762,
+            "p95": 547.254
+          },
+          "cost_token2wav_ms": {
+            "n": 12,
+            "p50": 0.4105,
+            "p95": 577.2444
+          }
+        },
+        {
+          "index": 12,
+          "warmup": false,
+          "completed": true,
+          "failure": null,
+          "expected": 19,
+          "sent": 19,
+          "committed": 19,
+          "metrics": 18,
+          "audio_chunks": 11,
+          "signal_chunks": 11,
+          "tool_calls": 3,
+          "valid_acked": 3,
+          "issues": 18,
+          "over_1s": 19,
+          "commit_ms": {
+            "n": 19,
+            "p50": 17671.92,
+            "p95": 33651.398
+          },
+          "start_ms": {
+            "n": 19,
+            "p50": 12693.088,
+            "p95": 31479.72
+          },
+          "pcm_ms": {
+            "n": 11,
+            "p50": 23230.296,
+            "p95": 34277.194
+          },
+          "signal_ms": {
+            "n": 11,
+            "p50": 23230.296,
+            "p95": 34277.194
+          },
+          "generate_ms": {
+            "n": 18,
+            "p50": 2422.3115,
+            "p95": 5462.0778
+          },
+          "tool_ack_ms": {
+            "n": 3,
+            "p50": 525.297,
+            "p95": 537.11
+          },
+          "cost_token2wav_ms": {
+            "n": 12,
+            "p50": 0.3819,
+            "p95": 746.5081
+          }
+        }
+      ],
+      "tts_audio": null,
+      "label": "LONG-002-x12",
+      "stage": "replay",
+      "runtime": "R1",
+      "exe_sha256": "675b7234f250d257",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "2dbe8391613258ed",
+      "toggles": {},
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 0.0,
+      "client_s": 837.2,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {},
+      "event_count": 0,
+      "crash": null,
+      "first_chance": null,
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "675b7234f250d257"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    }
+  ]
+}

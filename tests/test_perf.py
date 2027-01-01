@@ -1,10 +1,12 @@
 import base64
+import os
 import struct
 import tempfile
 import unittest
 from pathlib import Path
 import wave
 import perf_ryzen as perf
+import ryzen as r
 
 
 class WindowsPerf(unittest.TestCase):
@@ -24,6 +26,46 @@ class WindowsPerf(unittest.TestCase):
         with self.assertRaises(ValueError):
             perf.prepare_env(self.root,"apm-device",None,parent)
 
+    def test_device_library_env_from_sdk(self):
+        bitcode=self.root/"lib"/"llvm"/"amdgcn"/"bitcode"
+        self.assertNotIn("HIP_DEVICE_LIB_PATH",perf.prepare_env(self.root,"base",None,{}))
+        bitcode.mkdir(parents=True)
+        (bitcode/"oclc_abi_version_400.bc").touch()
+        env=perf.prepare_env(self.root,"base",None,{})
+        if os.name=="nt":
+            self.assertEqual(env["HIP_DEVICE_LIB_PATH"],str(bitcode))
+        else:
+            self.assertNotIn("HIP_DEVICE_LIB_PATH",env)
+
+    def test_compat_patch_is_shared_and_verified(self):
+        engine=self.root/"engine"; perf_dir=self.root/"perf"
+        (engine/"tools/omni").mkdir(parents=True); (engine/"src").mkdir(); perf_dir.mkdir()
+        (engine/"tools/omni/audition.cpp").write_bytes(b"a\n"); (engine/"src/x.cpp").write_bytes(b"x\n")
+        ident=["-c","user.name=t","-c","user.email=t@t"]
+        r.run(["git","init","-q","-b","main"],engine); r.run(["git","config","core.autocrlf","false"],engine)
+        r.run(["git",*ident,"add","."],engine); r.run(["git",*ident,"commit","-q","-m","init"],engine)
+        saved=(perf.r.ENGINE,perf.r.LOCK,perf.PERF,perf.COMPAT,perf.r.ROOT)
+        perf.r.ENGINE,perf.r.LOCK,perf.PERF,perf.COMPAT,perf.r.ROOT=engine,{"engine":r.git(engine,"rev-parse","HEAD")},perf_dir,self.root/"absent.patch",self.root
+        try:
+            self.assertEqual(perf.source("base"),(engine,None,None))  # without compat: stock behaviour
+            compat=self.root/"compat.patch"
+            compat.write_bytes(b"diff --git a/src/x.cpp b/src/x.cpp\n--- a/src/x.cpp\n+++ b/src/x.cpp\n@@ -1 +1,2 @@\n x\n+y\n")
+            case=perf_dir/"apm-igpu.patch"  # source() reads experiment patches from <root>/perf/
+            case.write_bytes(b"diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp\n--- a/tools/omni/audition.cpp\n+++ b/tools/omni/audition.cpp\n@@ -1 +1,2 @@\n a\n+b\n")
+            perf.COMPAT=compat
+            src,patch,compat_sha=perf.source("base",create=True)
+            self.assertEqual((patch,src.name),(None,"src-compat")); self.assertEqual(compat_sha,perf.sha(compat))
+            src2,patch2,_=perf.source("apm-igpu",create=True)
+            self.assertEqual((patch2,src2.name),(perf.sha(case),"src-apm-igpu"))
+            self.assertEqual(r.git(src2,"diff","--numstat","HEAD"),
+                             "1\t0\tsrc/x.cpp\n1\t0\ttools/omni/audition.cpp")
+            self.assertEqual(r.git(engine,"status","--porcelain"),"")  # main engine never patched
+            (src/"src/x.cpp").write_bytes(b"x\ny\nz\n")
+            with self.assertRaises(ValueError):
+                perf.source("base")
+        finally:
+            (perf.r.ENGINE,perf.r.LOCK,perf.PERF,perf.COMPAT,perf.r.ROOT)=saved
+
     def test_single_change(self):
         b=perf.prepare_env(self.root,"base",None,{})
         for case,key in [("apm-cpu","OMNI_APM_CPU"),("vision-cpu","OMNI_VISION_CPU"),
@@ -41,7 +83,9 @@ class WindowsPerf(unittest.TestCase):
         self.assertEqual(set(b)-set(alt),{"-DGGML_HIP_GRAPHS=ON"})
         self.assertEqual(set(alt)-set(b),{"-DGGML_HIP_GRAPHS=OFF"})
         self.assertIn("-DGPU_TARGETS=gfx1151",b)
-        self.assertEqual(len({perf.build_dir(c) for c in ("base","graphs-off",*perf.PATCHED)}),4)
+        self.assertEqual(len({perf.build_dir(c) for c in ("base","graphs-off",*perf.PATCHED)}),2+len(perf.PATCHED))
+        for case, rel in perf.PATCHED.items():
+            self.assertEqual(perf.patches(case)[-1], perf.r.ROOT/"perf"/rel)
 
     def make_wav(self,count=16000):
         with wave.open(str(self.root/"0000.wav"),"wb") as w:

@@ -1,0 +1,285 @@
+diff --git a/src/llama-mmap.h b/src/llama-mmap.h
+index 5b3e473..6cc3225 100644
+--- a/src/llama-mmap.h
++++ b/src/llama-mmap.h
+@@ -2,6 +2,7 @@
+ 
+ #include <cstdint>
+ #include <memory>
++#include <string>
+ #include <vector>
+ #include <cstdio>
+ 
+diff --git a/src/llama-moe-slot.cpp b/src/llama-moe-slot.cpp
+index c195bd6..c53e6a4 100644
+--- a/src/llama-moe-slot.cpp
++++ b/src/llama-moe-slot.cpp
+@@ -31,6 +31,9 @@
+ #ifdef _WIN32
+ #include <fcntl.h>
+ #include <io.h>
++// MSVC has no POSIX ssize_t/iovec; readv_span and the prewarm worker use them.
++using ssize_t = long long;
++struct iovec { void * iov_base; size_t iov_len; };
+ #else
+ #include <fcntl.h>
+ #include <sys/uio.h>
+@@ -1860,8 +1863,19 @@ struct llama_moe_slot_runtime::impl {
+             }
+             size_t done = 0;
+             while (done < r.len) {
++#ifdef _WIN32
++                // No pread() on MSVC: seek+read under the shared io_mutex,
++                // same lock readv_span() uses for these shared fds.
++                std::lock_guard<std::mutex> io_lock(io_mutex);
++                if (_lseeki64(r.fd, (int64_t) (r.off + done), SEEK_SET) < 0) {
++                    break;
++                }
++                const ssize_t got = _read(r.fd, buf.data() + done,
++                                          (unsigned) (r.len - done));
++#else
+                 const ssize_t got = ::pread(r.fd, buf.data() + done, r.len - done,
+                                             (off_t) (r.off + done));
++#endif
+                 if (got <= 0) {
+                     break;
+                 }
+diff --git a/tools/omni/omni-ios.cpp b/tools/omni/omni-ios.cpp
+index 352f699..0db6d9c 100644
+--- a/tools/omni/omni-ios.cpp
++++ b/tools/omni/omni-ios.cpp
+@@ -35,6 +35,11 @@
+ #if defined(__unix__) || (defined(__APPLE__) && defined(__MACH__))
+ #include <fcntl.h>
+ #include <unistd.h>
++#elif defined(_WIN32)
++#include <fcntl.h>
++#include <io.h>
++#include <sys/types.h>
++using ssize_t = long long;
+ #endif
+ 
+ struct omni_ios_session {
+@@ -753,13 +758,22 @@ int32_t omni_ios_probe_read_bw(const char * path, int32_t threads, int32_t budge
+     }
+     constexpr size_t kMiB = 1024 * 1024;
+     const int flags = O_RDONLY;
++#ifdef _WIN32
++    const int fd0 = _open(path, flags);
++#else
+     const int fd0 = ::open(path, flags);
++#endif
+     if (fd0 < 0) {
+         fprintf(stderr, "[rw] open failed: %s\n", path);
+         return -2;
+     }
++#ifdef _WIN32
++    const int64_t size = _lseeki64(fd0, 0, SEEK_END);
++    _close(fd0);
++#else
+     const off_t size = ::lseek(fd0, 0, SEEK_END);
+     ::close(fd0);
++#endif
+     if (size <= 0) {
+         return -3;
+     }
+@@ -770,11 +784,17 @@ int32_t omni_ios_probe_read_bw(const char * path, int32_t threads, int32_t budge
+     auto now = [] { return std::chrono::steady_clock::now(); };
+     auto secs = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
+ 
+-    auto read_span = [](int fd, off_t off, size_t n) -> size_t {
++    auto read_span = [](int fd, int64_t off, size_t n) -> size_t {
+         std::vector<uint8_t> buf(n);
+         size_t done = 0;
+         while (done < n) {
++#ifdef _WIN32
++            // No pread() on MSVC; each worker owns its fd, so seek+read is safe.
++            if (_lseeki64(fd, off + (int64_t) done, SEEK_SET) < 0) break;
++            const ssize_t r = _read(fd, buf.data() + done, (unsigned) (n - done));
++#else
+             const ssize_t r = ::pread(fd, buf.data() + done, n - done, off + (off_t) done);
++#endif
+             if (r <= 0) break;
+             done += (size_t) r;
+         }
+@@ -788,34 +808,42 @@ int32_t omni_ios_probe_read_bw(const char * path, int32_t threads, int32_t budge
+         const auto t0 = now();
+         static std::atomic<uint64_t> run_seq{0};
+         const uint64_t my_seq = run_seq.fetch_add(1, std::memory_order_relaxed);
+-        const off_t win_len = (off_t) (1280 * 1024 * 1024);
+-        const off_t win_start = (off_t) (my_seq * (uint64_t) win_len) % std::max<off_t>(1, size - win_len);
+-        const off_t window = win_len;
++        const int64_t win_len = (int64_t) (1280 * 1024 * 1024);
++        const int64_t win_start = (int64_t) (my_seq * (uint64_t) win_len) % std::max<int64_t>(1, size - win_len);
++        const int64_t window = win_len;
+         for (int t = 0; t < threads; ++t) {
+             th.emplace_back([&, t] {
++#ifdef _WIN32
++                const int fd = _open(path, flags);
++#else
+                 const int fd = ::open(path, flags);
++#endif
+ #ifdef F_NOCACHE
+                 ::fcntl(fd, F_NOCACHE, 1);
+ #endif
+                 if (fd < 0) return;
+                 size_t local = 0;
+                 for (size_t i = 0; i < per_thread_blocks; ++i) {
+-                    off_t off;
++                    int64_t off;
+                     if (sequential) {
+-                        const off_t span = window / (off_t) threads;
+-                        off = win_start + (off_t) t * span + (off_t) (i * block);
++                        const int64_t span = window / (int64_t) threads;
++                        off = win_start + (int64_t) t * span + (int64_t) (i * block);
+                     } else {
+                         uint64_t h = (uint64_t) (t * 1315423911u) ^ (uint64_t) (i * 2654435761u) ^ (my_seq * 0x9E3779B97F4A7C15ull);
+                         h ^= h >> 33;
+-                        off = win_start + (off_t) (h % (uint64_t) std::max<off_t>(1, window - (off_t) block));
++                        off = win_start + (int64_t) (h % (uint64_t) std::max<int64_t>(1, window - (int64_t) block));
+                         off -= off % 4096;
+                     }
+                     if (off < 0) off = 0;
+-                    if (off + (off_t) block > size) off = size - (off_t) block;
++                    if (off + (int64_t) block > size) off = size - (int64_t) block;
+                     local += read_span(fd, off, block);
+                 }
+                 got.fetch_add(local, std::memory_order_relaxed);
++#ifdef _WIN32
++                _close(fd);
++#else
+                 ::close(fd);
++#endif
+             });
+         }
+         for (auto & x : th) x.join();
+diff --git a/tools/omni/omni.h b/tools/omni/omni.h
+index 1e9f65f..0a6eb4c 100644
+--- a/tools/omni/omni.h
++++ b/tools/omni/omni.h
+@@ -22,6 +22,7 @@
+ #include <functional>
+ #include <atomic>
+ #include <map>
++#include <filesystem>
+ 
+ // Windows compatibility: pid_t is not defined on MSVC
+ #ifdef _WIN32
+@@ -388,7 +389,24 @@ inline std::string omni_resolve_model_file(const std::string & dir, const std::s
+     }
+     return best.empty() ? canonical : dir + "/" + best;
+ #else
+-    return canonical;
++    // Same "any *.gguf" fallback through std::filesystem: no dirent on Windows,
++    // so O5 component layouts would otherwise resolve to the O4.5 canonical name.
++    std::string best;
++    std::error_code ec;
++    for (const auto & entry : std::filesystem::directory_iterator(dir, ec)) {
++        const std::string name = entry.path().filename().string();
++        if (name.size() < 5 || name.compare(name.size() - 5, 5, ".gguf") != 0) {
++            continue;
++        }
++        const bool is_projector = name.find("projector") != std::string::npos;
++        if (is_projector != want_projector) {
++            continue;
++        }
++        if (best.empty() || name < best) {
++            best = name;
++        }
++    }
++    return best.empty() ? canonical : dir + "/" + best;
+ #endif
+ }
+ 
+diff --git a/tools/server/server-omni.cpp b/tools/server/server-omni.cpp
+index 2ee19bd..cba918c 100644
+--- a/tools/server/server-omni.cpp
++++ b/tools/server/server-omni.cpp
+@@ -23,7 +23,13 @@
+ #include <csignal>
+ #include <filesystem>
+ 
++#ifdef _WIN32
++#include <process.h>  // getpid() has no POSIX spelling on Windows
++static unsigned long long omni_getpid() { return static_cast<unsigned long long>(_getpid()); }
++#else
+ #include <unistd.h>
++static unsigned long long omni_getpid() { return static_cast<unsigned long long>(getpid()); }
++#endif
+ 
+ #include "httplib.h"
+ #include <nlohmann/json.hpp>
+@@ -40,7 +46,7 @@ void omni_signal_handler(int) {
+ 
+ // /tmp/omni_ws_<pid>
+ std::string make_temp_root() {
+-    const auto id = static_cast<unsigned long long>(getpid());
++    const auto id = omni_getpid();
+     return (std::filesystem::temp_directory_path() /
+             ("omni_ws_" + std::to_string(id))).string();
+ }
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+index 374cfee..81f99f6 100644
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -12,8 +12,16 @@
+ #include <thread>
+ #include <vector>
+ 
++#ifdef _WIN32
++#ifndef NOMINMAX
++#define NOMINMAX        // keep std::min/std::max usable below
++#endif
++#include <winsock2.h>  // pulls windows.h; listed first so the legacy winsock.h never loads
++#include <process.h>
++#else
+ #include <fcntl.h>
+ #include <unistd.h>
++#endif
+ #if defined(__APPLE__) && defined(__MACH__)
+ #include <limits.h>
+ #include <mach-o/dyld.h>
+@@ -68,6 +76,14 @@ static std::string o5_default_ref_audio_path() {
+             exe_dir = (ec ? fs::path(buf) : p).parent_path().string();
+         }
+     }
++#elif defined(_WIN32)
++    {
++        wchar_t buf[MAX_PATH];
++        const DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD) (sizeof(buf) / sizeof(buf[0])));
++        if (n > 0 && n < (DWORD) (sizeof(buf) / sizeof(buf[0]))) {
++            exe_dir = fs::path(std::wstring(buf, n)).parent_path().string();
++        }
++    }
+ #else
+     {
+         char buf[FILENAME_MAX];
+@@ -89,6 +105,20 @@ static std::string o5_default_ref_audio_path() {
+         }
+     }
+     static const std::string embedded = []() -> std::string {
++#ifdef _WIN32
++        // mkstemp/write/close/unlink are POSIX; drop the embedded WAV with the CRT instead.
++        const std::string path = (std::filesystem::temp_directory_path() /
++            ("omni-o5-default-ref-audio-" + std::to_string(_getpid()) + ".wav")).string();
++        std::ofstream out(path, std::ios::binary | std::ios::trunc);
++        out.write(reinterpret_cast<const char *>(default_ref_audio_wav),
++                  static_cast<std::streamsize>(default_ref_audio_wav_len));
++        if (!out) {
++            std::error_code ec;
++            std::filesystem::remove(path, ec);
++            return "";
++        }
++        return path;
++#else
+         const char * tmp = std::getenv("TMPDIR");
+         std::string pattern = std::string(tmp && *tmp ? tmp : "/tmp") +
+                               "/omni-o5-default-ref-audio-XXXXXX";
+@@ -112,6 +142,7 @@ static std::string o5_default_ref_audio_path() {
+         }
+         close(fd);
+         return std::string(path.data());
++#endif
+     }();
+     return embedded;
+ }

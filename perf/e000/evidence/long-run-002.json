@@ -1,0 +1,199 @@
+{
+  "note": "Long-run stability: consecutive sessions on one engine process (B0-fixed, R1). Sanitized numbers only.",
+  "binary": "675b7234f250d257",
+  "work": "002-speed",
+  "sessions": 13,
+  "warmup_sessions": 1,
+  "all_completed": true,
+  "units_per_session": 19,
+  "client_s": 837.2,
+  "exit_hex": null,
+  "per_session": [
+    {
+      "index": 0,
+      "warmup": true,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 16871,
+      "commit_p95": 33881,
+      "generate_p50": 2434
+    },
+    {
+      "index": 1,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 16301,
+      "commit_p95": 32618,
+      "generate_p50": 2445
+    },
+    {
+      "index": 2,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17508,
+      "commit_p95": 33860,
+      "generate_p50": 2421
+    },
+    {
+      "index": 3,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17338,
+      "commit_p95": 33596,
+      "generate_p50": 2411
+    },
+    {
+      "index": 4,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17623,
+      "commit_p95": 34083,
+      "generate_p50": 2424
+    },
+    {
+      "index": 5,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17691,
+      "commit_p95": 33916,
+      "generate_p50": 2362
+    },
+    {
+      "index": 6,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17467,
+      "commit_p95": 34070,
+      "generate_p50": 2464
+    },
+    {
+      "index": 7,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17491,
+      "commit_p95": 33503,
+      "generate_p50": 2528
+    },
+    {
+      "index": 8,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 12,
+      "issues": 18,
+      "commit_p50": 17585,
+      "commit_p95": 33913,
+      "generate_p50": 2423
+    },
+    {
+      "index": 9,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17315,
+      "commit_p95": 33859,
+      "generate_p50": 2465
+    },
+    {
+      "index": 10,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17685,
+      "commit_p95": 34011,
+      "generate_p50": 2445
+    },
+    {
+      "index": 11,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17238,
+      "commit_p95": 33648,
+      "generate_p50": 2399
+    },
+    {
+      "index": 12,
+      "warmup": false,
+      "committed": 19,
+      "tool_calls": 3,
+      "valid_acked": 3,
+      "signal_chunks": 11,
+      "issues": 18,
+      "commit_p50": 17672,
+      "commit_p95": 33651,
+      "generate_p50": 2422
+    }
+  ],
+  "trend": {
+    "commit_p50_first_last": [
+      16301,
+      17672
+    ],
+    "generate_p50_first_last": [
+      2445,
+      2422
+    ],
+    "commit_p50_median": 17499
+  },
+  "tools_total": 36,
+  "tools_valid": 36,
+  "signal_chunks_total": 133,
+  "faults_in_log": 0,
+  "memory_mb": {
+    "after_load": {
+      "t": 35,
+      "ws": 46739,
+      "private": 27647
+    },
+    "last": {
+      "t": 835,
+      "ws": 47058,
+      "private": 28376
+    },
+    "duration_s": 835,
+    "private_growth_mb_per_session": 56.1,
+    "ws_growth_mb_per_session": 24.5
+  }
+}

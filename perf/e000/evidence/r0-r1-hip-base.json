@@ -1,0 +1,689 @@
+{
+  "note": "Sanitized E000 cold-start trials. Times in seconds; paths and dumps stay local.",
+  "runs": [
+    {
+      "label": "S0-init-text-R0-base",
+      "stage": "init-text",
+      "runtime": "R0",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0",
+        "OMNI_FC_TRACE": "1"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 2.6,
+      "client_s": 86.8,
+      "client_exit": 1,
+      "completed": false,
+      "exit_hex": "0xC0000005",
+      "last_event": {
+        "ms": 20,
+        "event": "sent.session.init"
+      },
+      "event_count": 1,
+      "crash": {
+        "code": "0xC0000005",
+        "access": {
+          "kind": "read",
+          "target": "0x0"
+        },
+        "at": "amdhip64_7.dll+0x218c4",
+        "symbol": "hipGetCmdName",
+        "thread": 65616,
+        "thread_name": "",
+        "frames": [
+          "amdhip64_7.dll+0x218c4 hipGetCmdName",
+          "amdhip64_7.dll+0x2ade26 hipRegisterTracerCallback",
+          "amdhip64_7.dll+0x26f507 hipRegisterTracerCallback",
+          "amdhip64_7.dll+0x26daea hipRegisterTracerCallback",
+          "amdhip64_7.dll+0x3465f1 hipLaunchKernel",
+          "rocblas.dll+0x40f324 rocblas_zgemv",
+          "rocblas.dll+0x449398 rocblas_internal_gemv_template<float>",
+          "rocblas.dll+0x2b5cd5 rocblas_internal_gemm_template<float>",
+          "rocblas.dll+0x272706 rocblas_sgemm",
+          "hipblas.dll+0x4d794 hipblasSgemm",
+          "llama-omni-server.exe+0x4439cb",
+          "llama-omni-server.exe+0x441f49",
+          "llama-omni-server.exe+0x43b7c6",
+          "llama-omni-server.exe+0x434991"
+        ]
+      },
+      "first_chance": {
+        "0x80000003 ntdll.dll+0x125245": 1,
+        "0xC0000005 amdhip64_7.dll+0x218c4": 1
+      },
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr_3.dll": {
+          "category": "system32",
+          "version": null,
+          "sha256": "51f36f934b91fe80"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "system32",
+          "version": "10.0.3661.0",
+          "sha256": "80adba60ca14464e"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        }
+      }
+    },
+    {
+      "label": "S0-init-text-R1-base",
+      "stage": "init-text",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0",
+        "OMNI_FC_TRACE": "1"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 2.6,
+      "client_s": 68.0,
+      "client_exit": 1,
+      "completed": false,
+      "exit_hex": "0xC0000409",
+      "last_event": {
+        "ms": 20,
+        "event": "sent.session.init"
+      },
+      "event_count": 1,
+      "crash": {
+        "code": "0xC0000409",
+        "access": null,
+        "at": "ucrtbase.dll+0xa527e",
+        "symbol": "abort",
+        "thread": 25512,
+        "thread_name": "",
+        "frames": [
+          "ucrtbase.dll+0xa527e abort",
+          "rocblas.dll+0x8ca29b rocblas_abort",
+          "rocblas.dll+0x621ebf rocblas_initialize",
+          "VCRUNTIME140.dll+0x10500 _CxxFrameHandler3",
+          "VCRUNTIME140.dll+0x33d7 is_exception_typeof",
+          "ntdll.dll+0x1271e6 RtlCaptureContext2",
+          "rocblas.dll+0x621b9f rocblas_initialize",
+          "rocblas.dll+0x646f97 Tensile::TypedContractionInputs<__clang::_Float16,__clang::_Float16,float,float,float,float>::operator=",
+          "rocblas.dll+0x2d62aa rocblas_internal_gemm_grouped_batched_template<double>",
+          "rocblas.dll+0x2b281e rocblas_internal_gemm_template<float>",
+          "rocblas.dll+0x272706 rocblas_sgemm",
+          "hipblas.dll+0x4d794 hipblasSgemm",
+          "llama-omni-server.exe+0x4439cb",
+          "llama-omni-server.exe+0x441f49"
+        ]
+      },
+      "first_chance": {
+        "0x80000003 ntdll.dll+0x125245": 1,
+        "0xE06D7363 KERNELBASE.dll+0xc56ca": 1
+      },
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "appdir",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "appdir",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "appdir",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "appdir",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "label": "S0-init-text-R1-base",
+      "stage": "init-text",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0",
+        "OMNI_FC_TRACE": "1"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 2.6,
+      "client_s": 108.7,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 108439,
+        "event": "received.session.closed"
+      },
+      "event_count": 4,
+      "crash": null,
+      "first_chance": {
+        "0xE06D7363 KERNELBASE.dll+0xc56ca": 3,
+        "0x80000003 ntdll.dll+0x125245": 1
+      },
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "label": "S1-init-R1-base",
+      "stage": "init",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0",
+        "OMNI_FC_TRACE": "1"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 2.6,
+      "client_s": 108.8,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 108476,
+        "event": "received.session.closed"
+      },
+      "event_count": 4,
+      "crash": null,
+      "first_chance": {
+        "0xE06D7363 KERNELBASE.dll+0xc56ca": 3,
+        "0x80000003 ntdll.dll+0x125245": 1
+      },
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "label": "S2-audio-R1-base",
+      "stage": "audio",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0",
+        "OMNI_FC_TRACE": "1"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 2.6,
+      "client_s": 102.5,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 102170,
+        "event": "received.session.closed"
+      },
+      "event_count": 7,
+      "crash": null,
+      "first_chance": {
+        "0xE06D7363 KERNELBASE.dll+0xc56ca": 3,
+        "0x80000003 ntdll.dll+0x125245": 1
+      },
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "label": "S3-omni-R1-base",
+      "stage": "omni",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0",
+        "OMNI_FC_TRACE": "1"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 2.5,
+      "client_s": 104.2,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {
+        "ms": 103958,
+        "event": "received.session.closed"
+      },
+      "event_count": 7,
+      "crash": null,
+      "first_chance": {
+        "0xE06D7363 KERNELBASE.dll+0xc56ca": 3,
+        "0x80000003 ntdll.dll+0x125245": 1
+      },
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "label": "S4-replay-R1-base",
+      "stage": "replay",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 2.5,
+      "client_s": 102.4,
+      "client_exit": 1,
+      "completed": false,
+      "exit_hex": null,
+      "last_event": {},
+      "event_count": 0,
+      "crash": null,
+      "first_chance": {
+        "0xE06D7363 KERNELBASE.dll+0xc56ca": 3,
+        "0x80000003 ntdll.dll+0x125245": 1
+      },
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    },
+    {
+      "label": "S4-replay-R1-base",
+      "stage": "replay",
+      "runtime": "R1",
+      "exe_sha256": "b2b29ed8e2e93659",
+      "src_head": "de250a94fbeb",
+      "src_numstat_sha256": "5306aa14c94c5139",
+      "toggles": {
+        "MTMD_BACKEND_DEVICE": "ROCm0"
+      },
+      "port": 19195,
+      "listener_matches_pid": true,
+      "health_s": 2.5,
+      "client_s": 193.3,
+      "client_exit": 0,
+      "completed": true,
+      "exit_hex": null,
+      "last_event": {},
+      "event_count": 0,
+      "crash": null,
+      "first_chance": {
+        "0xE06D7363 KERNELBASE.dll+0xc56ca": 3,
+        "0x80000003 ntdll.dll+0x125245": 1
+      },
+      "modules": {
+        "llama-omni-server.exe": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "b2b29ed8e2e93659"
+        },
+        "amd_comgr.dll": {
+          "category": "appdir",
+          "version": "3.5.0.0",
+          "sha256": "290b0f58e3077ea6"
+        },
+        "rocblas.dll": {
+          "category": "sdk",
+          "version": "5.8.0.0",
+          "sha256": "7b3a7f920c0eac45"
+        },
+        "rocsolver.dll": {
+          "category": "sdk",
+          "version": "3.38.0.0",
+          "sha256": "63ee2cf070ffc50e"
+        },
+        "amdhip64_7.dll": {
+          "category": "appdir",
+          "version": "10.0.3686.0",
+          "sha256": "e188dd102f97b850"
+        },
+        "libtensilelite-host.dll": {
+          "category": "sdk",
+          "version": null,
+          "sha256": "6404a38b4db5b10b"
+        },
+        "libhipblaslt.dll": {
+          "category": "sdk",
+          "version": "1.5.0.0",
+          "sha256": "82f5dddce7147af9"
+        },
+        "hipblas.dll": {
+          "category": "sdk",
+          "version": "3.8.0.0",
+          "sha256": "9a49cf5ce21c5be1"
+        },
+        "libomp140.x86_64.dll": {
+          "category": "system32",
+          "version": "5.0.2014.926",
+          "sha256": "9ab1cb787e52b2a3"
+        },
+        "rocm_kpack.dll": {
+          "category": "appdir",
+          "version": null,
+          "sha256": "d4d60c4f11f4a0fa"
+        }
+      }
+    }
+  ]
+}

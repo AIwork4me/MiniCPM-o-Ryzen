@@ -43,8 +43,11 @@ export function startTrace(work,manifest) {
       if(!row || row.commit_ms!=null)throw Error('missing or duplicate unit');
       row.commit_ms=ms(now-row.send_ms);
     } else if(e.type==='response.unit.metrics') {
+      // Metrics are tied to the input_id the handler set. The stock server (de250a94) reports
+      // fc_unit_index one behind the committed unit, so the index mismatch is recorded, not fatal.
       const row=rows.get(e.input_id);
-      if(!row || (row.unit!==undefined && row.unit!==idx))throw Error('bad metrics mapping');
+      if(!row)throw Error('bad metrics mapping');
+      if(row.unit!==undefined && row.unit!==idx)issues.push('metrics_unit_index_mismatch');
       row.metrics=Object.fromEntries(fields.map(k=>[k, Number.isFinite(e[k]) && e[k]>=0? e[k]:null]));
     } else if(['response.spoken.delta','response.spoken.delta.audio'].includes(e.type) && e.audio) {
       const row=units.get(idx);
@@ -95,10 +98,11 @@ export function startTrace(work,manifest) {
   return {sent,handle,report,committed:()=>[...rows.values()].filter(x=>x.commit_ms!=null).length};
 }
 
-export async function replay({work,manifest,inputs,reference,trace,Socket=WebSocket,interval=1000,drain=5000}) {
+export async function replay({work,manifest,inputs,reference,trace,Socket=WebSocket,interval=1000,drain=5000,
+    port=Number(process.env.FC_BENCH_PORT)||19095}) {
   const origin=performance.now();
   const clock=()=>performance.now()-origin;
-  const socket=new Socket('ws://127.0.0.1:19095/backend');
+  const socket=new Socket('ws://127.0.0.1:'+port+'/backend');
   const voice={source:'base64',format:'wav',data:reference};
   const init={type:'session.init',payload:{mode:'full_duplex',fc_duplex:true,input_mode:'omni',
     generate_audio:true,use_tts:true,tts_prompt_audio:voice,config:{max_spoken_tokens:64,decode_mode:'argmax'},
