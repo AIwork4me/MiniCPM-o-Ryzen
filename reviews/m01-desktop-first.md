@@ -70,6 +70,12 @@
 - 上游无配置出口：`disableUnitAck` 仅由 `DIALECTS_WITHOUT_ACK` 推导；pipeline 模式要求 LivePilot 且 `mediaMode==='audio'`（无视觉）；`UnitFramer` 硬编码 1 秒单元。浏览器真机路径同为连续发送（无 VAD 门控），**真人体验会有同样的丢音**。
 - 本轮不做法子级修复：改上游、换网关、放慢 smoke 节拍都属绕过，性能优化已冻结。
 
+### 失败 4 · 纯音频通话中途切不到视频（本人反馈）
+
+- 现象：语音通话中切换视频无效；服务端没有新一代连接，`GET /api/v1/sessions/<id>/rotation` 为 `null`、`/rotations` 为 `[]`。
+- 根因：浏览器发 `control media.video.on` → 桥接层 `requestMediaMode('video')` → `sessionRotation.switchMedia()` 需要该会话的 RotationHost；`attachRotationHost()` 在 `backendOff`（frontend-only / duplex-only）时直接返回（上游注释：会话切换与记忆压缩都要后台模型整理 carryover）→ `switchMedia` 回“该会话不在进行中” → 浏览器收到 `session.rotation{phase:'failed', trigger:'media'}`。属上游设计，无配置出口。
+- 处理：按任务书预案“从带画面的新会话开始”——开始页勾“视频”，“视频来源”选“屏幕共享”，只共享耗时卡标签。不切回 `full` 模式（后台模型不可用，切换仍会在 carryover 失败）。真人视频会话的识别与工具调用 **待验证**。
+
 ### 走通的真实闭环（#2 账本）
 
 `response.tool_call.done <function name="check_speed"><param name="before">60</param><param name="after">20</param><param name="claim">2</param></function>` → Desktop 执行 `node entry.mjs` → 演示台 `/call` 记录 `{60,20,2}` → `input.tool_result` “这句再来一遍。口播 2 倍，按耗时计算 60 ÷ 20 ≈ 3.00 倍” → 模型口播 “优化前六十秒，优化后二十秒，实际是三倍”。
