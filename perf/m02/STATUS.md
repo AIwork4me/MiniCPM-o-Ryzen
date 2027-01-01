@@ -48,6 +48,7 @@
 | NPU 可用性实证（Ryzen AI 1.7.1 quicktest + EP 分区报告：400 节点 → NPU 398） | PASS | `docs/performance/NPU_OPTIMIZATION.md` §5.1、`evidence/npu/` |
 | Phase 2 G01（PR 39 移植） | **PARTIAL_IMPROVEMENT，采纳**：commit P50 18.9→13.9 s，服务时间 2.62→2.11 s（比值上界 0.71/0.81） | 账本 `G01-002-agent`、`docs/performance/GPU_OPTIMIZATION.md` §6.1 |
 | Phase 2 G04a（PR 25）、G01+G04a | 构建中 | `.local/perf/hip-m02-g04a`、`hip-m02-g01-g04a` |
+| OpenVINO 可用性审计（2026.5.1 在 Zen 5 上走 AVX-512 BF16 内核） | PASS（仅可用性） | `docs/performance/CPU_OPENVINO.md` §5.1、`evidence/cpu/` |
 | Phase 2（G01 构建中）、Phase 3–10 | NOT_TESTED | — |
 
 ## 验收 A–O

@@ -32,6 +32,14 @@ OpenVINO 优化项：LATENCY hint、`NUM_STREAMS=1`、异步 Infer Request、请
 
 16 kHz 输入、80 Mel、块边界、首块 padding、流式上下文、位置嵌入、K/V cache、音频投影、pooling、历史音频状态、多会话 reset、打断后状态处理，以当前 OpenBMB 上游 `tools/omni/audition.cpp` 为准。测试矩阵：首块、连续 90 s、长静音、语音/静音切换、插话、缓存边界、重复重连、多会话、跨会话隔离。比较 CPU 独立运行与 GPU 正忙于主模型时的实际性能；最终以整体对话延迟与吞吐决定分工。
 
-## 5. 结果（待填）
+## 5. 结果
 
-每条进入账本；本文保留采纳/否决摘要（线程数、精度、ms、质量、证据路径）。
+### 5.1 OpenVINO 在 Ryzen 上的可用性审计（2026-01-02，PASS）
+
+- 私有 Python 3.12 venv：`openvino 2026.5.1`。`available_devices = ['CPU','GPU']`；CPU `FULL_DEVICE_NAME = AMD RYZEN AI MAX+ 395 w/ Radeon 8060S`，`DEVICE_ARCHITECTURE = intel64`，默认 `INFERENCE_PRECISION_HINT = bfloat16`、`PERFORMANCE_HINT = LATENCY`、`NUM_STREAMS = 1`、CPU pinning 与超线程开启。
+- `query_model`：Conv/ReLU/ReduceMean/LayerNorm/GELU/MatMul/Softmax 全部落在 CPU；编译 0.12 s；运行时精度 bf16/f32/i32；oneDNN 实际选中的内核（`get_profiling_info()`）：MatMul `brgemm_avx512_bf16`、Conv `brgconv_avx512_bf16`、GELU/Power `jit_avx512_bf16`、ReduceMean `jit_avx512_f32`，f32↔bf16 Reorder `jit_uni_*`。即 Zen 5 走的是 **AVX-512 BF16** 路径。证据 [evidence/cpu/openvino-2026.5.1-amd-audit.json](../../perf/m02/evidence/cpu/openvino-2026.5.1-amd-audit.json)，工具 [perf/m02/cpu/ov_audit.py](../../perf/m02/cpu/ov_audit.py)。
+- 该图只是烟雾测试（≈0.8 ms，且审计时 CPU 正在编译引擎），不作为性能结论。C00–C06 必须用真实 APM 图、空闲机器、线程 {2,4,6,8,12,16} 与 GPU 并发条件实测。
+
+### 5.2 后续（NOT_TESTED）
+
+APM 导出 ONNX（保留 16 kHz/80 Mel/块边界/padding/KV/pooling 语义）→ C01 GGML CPU、C02 ORT CPU、C03–C06 OpenVINO FP32/BF16/INT8/混合；每条进入账本。
