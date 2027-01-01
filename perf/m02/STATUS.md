@@ -1,6 +1,6 @@
 # M02 · STATUS
 
-更新：2027-01-02 01:15（Phase 0 完成；Phase 2 G01 构建中）。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
+更新：2027-01-02 01:40（Phase 0 完成；G01 采纳；G04a/G01+G04a 构建中）。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
 
 ## 当前环境（实测，见 [environment.json](environment.json)）
 
@@ -46,12 +46,13 @@
 | 客户端模式选择 | 代码完成，真人体验 NOT_TESTED | `windows-native/App.cs`、`Session.cs` |
 | 上游 MoE 补丁取回（AMD PR 25/32/39/63） | 完成（已手工移植 G01/G04a） | `perf/m02/patches/` |
 | NPU 可用性实证（Ryzen AI 1.7.1 quicktest + EP 分区报告：400 节点 → NPU 398） | PASS | `docs/performance/NPU_OPTIMIZATION.md` §5.1、`evidence/npu/` |
-| Phase 2 G01（PR 39 移植）构建 | 进行中 | `.local/perf/hip-m02-g01` |
+| Phase 2 G01（PR 39 移植） | **PARTIAL_IMPROVEMENT，采纳**：commit P50 18.9→13.9 s，服务时间 2.62→2.11 s（比值上界 0.71/0.81） | 账本 `G01-002-agent`、`docs/performance/GPU_OPTIMIZATION.md` §6.1 |
+| Phase 2 G04a（PR 25）、G01+G04a | 构建中 | `.local/perf/hip-m02-g04a`、`hip-m02-g01-g04a` |
 | Phase 2（G01 构建中）、Phase 3–10 | NOT_TESTED | — |
 
 ## 验收 A–O
 
-A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE 预填充 kernel 与解码发射数，E000 op-trace + B0 服务时间）· C 进行中（G01）· D–L NOT_TESTED · M 进行中（Draft PR #12）· N 进行中 · O NOT_TESTED。挑战结论：NO_VALID_GAIN（尚未有优化）。
+A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE 预填充 kernel 与解码发射数，E000 op-trace + B0 服务时间）· C 进行中（G01 PARTIAL_IMPROVEMENT；其余 NOT_TESTED）· D–L NOT_TESTED · M 进行中（Draft PR #12）· N 进行中 · O NOT_TESTED。挑战结论：PARTIAL_IMPROVEMENT（G01 −19% 服务时间；距目标仍差 3–5×）。
 
 ## 已发现问题
 
@@ -61,6 +62,11 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 4. `WorkloadsSessionHost.exe`（Windows 自带）会短暂占用一个 compute 引擎 ≈65% → 每轮记录 `gpu_busy_before/after`，异常轮标 invalid。
 5. AMD 上游补丁不能直接 `git apply` 到 de250a94（上下文不同）→ 需手工移植（PR 39 仅 13 行，`expert_bounds`/`nchannels_y` 字段已存在）。
 6. `tests/scene.test.mjs` 绑定 8765，用户 Desktop 实例在用时无法运行（按约定不停他人进程）。
+
+## 当前最佳配置与实测
+
+- 最佳：`m02-g01`（B0-fixed + G01 补丁，exe `a489bcdd…`，R1 运行库）。Video Agent 002-speed：commit P50 13.9 s / P95 26.0 s，服务时间 P50 2.12 s / P95 4.34 s，首非静音 PCM P50 18.1 s，工具 9/9。
+- 距目标：A3（commit P50 ≤ 420 ms）仍差 ≈33×（排队放大后），根本约束是服务时间 2.1 s → 需 ≈0.4–0.6 s（再快 3–5×）。
 
 ## 下一项实验
 

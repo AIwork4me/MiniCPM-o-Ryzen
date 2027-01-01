@@ -45,6 +45,24 @@ D01 Decode 独立图 · D02 Prefill/Decode 图分离 · D03 LLM/TTS 图分离 ·
 
 LES 2.0（128 GB 下专家常驻，不预设收益）· MTP（核对权重是否含 MTP 模块）· 投机解码 · KV 预分配/复用/精度 · Flash Attention 开/关对照 · 权重布局与预打包 · 可选其他 Windows Radeon 后端（HIP 为主）· 编译器：gfx1151 精确目标、寄存器压力、occupancy、LDS、Wave32、WMMA、向量化访存、多余同步、launch 参数。
 
-## 6. 记录格式
+## 6. 结果（实测，账本为准）
 
-每个实验进入账本；本文只保留"已采纳/已否决"的摘要表（优化、原理、节省毫秒、数值误差、证据路径），由 Phase 9 反向消融验证无相互抵消。
+### 6.1 G01 — MoE 感知 MMQ tile 宽度（AMD PR 39 `fee8f992` 手工移植，14 行）→ **采纳，PARTIAL_IMPROVEMENT**
+
+- 变更：`mul_mat_q_case` 中 tile 选择不再按 `ncols_max`（所有 token 落到一个专家的最坏情况），RDNA3.5 下按 `2×(ncols_dst/nchannels_y)` 取 `ncols_to_tile`，让常见的小专家 tile 填满而不是大片空列。补丁 [g01-moe-tile-width.patch](../../perf/m02/patches/g01-moe-tile-width.patch)，构建用例 `m02-g01`（exe `a489bcdd…`）。
+- 对比：002-speed，Video Agent，各 3 个暖机会话（57 单元），同机同日，用户实例常驻空闲；配对 Bootstrap 5000 次、种子 20260102（[evidence](../../perf/m02/evidence/gpu/G01-vs-B0-002-agent.json)）：
+
+| 指标 | B0 | G01 | 候选/基线均值比（单侧 95% 上界） |
+| --- | --- | --- | --- |
+| 发送→commit P50 / P95 | 18851 / 35960 ms | **13877 / 25986 ms** | 0.71（0.714）|
+| 发送→started P50 | 13396 ms | 9113 ms | 0.70（0.701）|
+| 每单元服务时间 P50 / P95 | 2625 / 5082 ms | **2117 / 4341 ms** | 0.81（0.811）|
+| 发送→首非静音 PCM P50 / P95 | 24426 / 37075 ms | 18093 / 26680 ms | 0.72（0.725）|
+| 工具调用 | 9/9 | 9/9 | — |
+
+- 引擎 `[prof]` 中位：spoken 1532 → 1107 ms（−28%），non-spoken 527 → 282 ms（−47%），VPM 342 → 311，TTS 675 → 714（噪声级）。采样（`collect_metrics`）：GPU 引擎 >80% 占 63% 样本、<5% 占 14%；引擎进程 CPU ≈4.7%；私有字节 28.0 GB 无漂移。
+- 判定：三项主要延迟的上界均 < 1，收益显著；但服务时间仍 >1 s 节拍，**不实时**。数值一致性：工具参数逐场相同，未做强制轨迹逐位比对（Phase 3 正确性矩阵补）。
+
+### 6.2 待测
+
+G04a（PR 25 `cc66d2c9`，RDNA3.5 MMQ 表：mmq_y 128→64、nwarps 8→4）、G01+G04a 叠加、G02（PR 63 `f8864197` 紧凑 MoE 网格，需手工移植）、G04b（PR 32 `5b1f2812` RDNA3.5 MMQ 重写，608 行，依赖 25）。
