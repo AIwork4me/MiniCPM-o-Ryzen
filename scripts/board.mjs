@@ -26,9 +26,10 @@ export function board(id,token,record) {
       res.end(JSON.stringify(body));
     };
     if (req.headers.host!==host || (req.headers.origin && req.headers.origin!=='http://'+host)) return send(403);
-    if (req.method==='GET' && req.url==='/') {
+    const card=id==='002-speed' && req.url==='/speed';
+    if (req.method==='GET' && (req.url==='/' || card)) {
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"});
-      return res.end(html);
+      return res.end(card ? fs.readFileSync(join(root,'web','speed.html')) : html);
     }
     if (req.method==='GET' && req.url==='/state')
       return send(200,{...view,id,work:work.title,seq,rehearsal,step,total:work.demo.length});
