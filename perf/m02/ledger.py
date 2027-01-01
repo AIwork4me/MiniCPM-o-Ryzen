@@ -102,10 +102,11 @@ def unit_values(folder, session, key):
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
     values = []
-    for u in data.get("units", []):
+    rows = ((data.get("plain_units") or []) if session["mode"] == "chat" else (data.get("units") or []))
+    for u in rows:
         v = u.get(key)
-        if v is None and key == "signal_ms":
-            continue
+        if v is None:
+            v = (u.get("metrics") or {}).get(key)
         if isinstance(v, (int, float)):
             values.append(v)
     return values

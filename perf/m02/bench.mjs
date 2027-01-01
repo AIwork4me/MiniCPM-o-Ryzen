@@ -84,7 +84,7 @@ export async function replaySession({work,manifest,inputs,reference,fc,Socket=We
       socket.close();
       if(err){fail(err);return;}
       const plain=[...byId.values()].filter(x=>x.audio_chunks);
-      ok({init_ms:Math.round(initMs),session_config:sessionConfig,events,counts,bytes,done_events:done,
+      ok({init_ms:Math.round(initMs),session_config:sessionConfig,events,counts,bytes,done_events:done,plain_units:[...byId.values()],
         plain_audio:{units_with_audio:plain.length,first_pcm_ms:dist(plain.map(x=>x.pcm_ms)),first_signal_ms:dist(plain.map(x=>x.signal_ms)),
           audio_ms:plain.reduce((a,x)=>a+x.audio_ms,0)},
         ...trace.report(inputs.length)});

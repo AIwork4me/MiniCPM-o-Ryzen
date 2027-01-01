@@ -17,7 +17,7 @@ namespace RyzenVoice {
 internal sealed class App : Form {
     static readonly Color Ink=Color.FromArgb(21,46,46), Accent=Color.FromArgb(0,104,89),
         Paper=Color.FromArgb(243,246,244), Quiet=Color.FromArgb(72,94,96), Mist=Color.FromArgb(226,240,234);
-    readonly ComboBox input=new ComboBox(),output=new ComboBox();
+    readonly ComboBox input=new ComboBox(),output=new ComboBox(),mode=new ComboBox();
     readonly Label server=new Label(),status=new Label(),receipt=new Label(),audioStatus=new Label(),
         loss=new Label(),card=new Label();
     readonly RichTextBox log=new RichTextBox();
@@ -59,7 +59,7 @@ internal sealed class App : Form {
                     window.Show();
                     Application.DoEvents();
                     if(!window.Visible || !window.test.Enabled || window.call.Enabled || window.host!=null ||
-                       window.mic!=null || window.speaker!=null || window.session!=null)
+                       window.mic!=null || window.speaker!=null || window.session!=null || !window.mode.Enabled || window.mode.Items.Count!=2)
                         throw new Exception("Invalid initial state");
                 }
                 return 0;
@@ -77,9 +77,14 @@ internal sealed class App : Form {
         if(IntPtr.Size!=8 || Wave.Size!=48 || Wave.Chunk*25!=32000)throw new Exception("PCM layout");
         if(Wave.Level(new byte[64])!=0 || Wave.Level(Wave.TestTone())<30)throw new Exception("meter");
         var json=new JavaScriptSerializer();
-        var init=json.DeserializeObject(json.Serialize(Session.Init(false))) as Dictionary<string,object>;
+        var init=json.DeserializeObject(json.Serialize(Session.Init(false,true))) as Dictionary<string,object>;
         var opts=(Dictionary<string,object>)init["options"];
         if((string)opts["surface"]!="desktop" || (bool)opts["video"] || !(bool)opts["fc"])throw new Exception("init");
+        var agent=json.DeserializeObject(json.Serialize(Session.Init(true,true))) as Dictionary<string,object>;
+        var chat=json.DeserializeObject(json.Serialize(Session.Init(false,false))) as Dictionary<string,object>;
+        if(!(bool)((Dictionary<string,object>)agent["options"])["fc"] || (bool)((Dictionary<string,object>)chat["options"])["fc"] ||
+           !(bool)((Dictionary<string,object>)agent["options"])["video"] || (bool)((Dictionary<string,object>)chat["options"])["video"])
+            throw new Exception("modes");
         var frame=json.DeserializeObject(json.Serialize(Session.Pcm(new byte[Wave.Chunk],42))) as Dictionary<string,object>;
         if((int)frame["seq"]!=42 || Convert.FromBase64String((string)frame["pcm16"]).Length!=1280)
             throw new Exception("frame");
@@ -109,14 +114,14 @@ internal sealed class App : Form {
         SuspendLayout();
         Text="CPM-o 本地对话  ·  Ryzen"; Font=Face(10);BackColor=Paper;
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
-        ClientSize=new Size(956,658);AutoScroll=true;StartPosition=FormStartPosition.CenterScreen;
+        ClientSize=new Size(956,684);AutoScroll=true;StartPosition=FormStartPosition.CenterScreen;
         var top=new Label();Add(this,top,26,12,375,42,"CPM-o   /   本地对话");top.Font=Face(19,true);
         Caption(this,28,54,500,"MiniCPM-o 5.5     ·     Desktop Core     ·     Windows 音频");
         Add(this,server,505,21,315,38,"等待本地服务");server.TextAlign=ContentAlignment.MiddleRight;
         server.ForeColor=Accent;Add(this,retry,836,24,94,34,"重新连接");
         var left=new Panel{BackColor=Color.White};
         var right=new Panel{BackColor=Color.White};
-        Add(this,left,24,92,336,494,""); Add(this,right,376,92,556,494,"");
+        Add(this,left,24,92,336,520,""); Add(this,right,376,92,556,520,"");
         var device=Caption(left,18,14,140,"声音设备");device.Font=Face(13,true);
         Add(left,refresh,222,10,96,32,"刷新设备");
         Caption(left,18,51,155,"麦克风");
@@ -133,7 +138,10 @@ internal sealed class App : Form {
         Add(left,card,18,365,300,41,"优化前 60 秒　   优化后 30 秒");card.Font=Face(12,true);
         Add(left,flip,18,417,110,35,"切换数据");
         Caption(left,138,420,186,"不读取桌面或摄像头");
-        Caption(left,18,458,300,"纯语音通话请保持未勾选。");
+        Caption(left,18,456,300,"交互模式（下次通话生效）");
+        mode.DropDownStyle=ComboBoxStyle.DropDownList;
+        mode.Items.AddRange(new object[]{"视频智能体 · 工具调用","普通视频对话 · 无工具"});mode.SelectedIndex=0;
+        Add(left,mode,18,482,300,30,"");
         Add(right,status,20,10,516,46,"可以先测试麦克风，再开始对话。");
         status.Font=Face(10,true);status.ForeColor=Accent;
         Add(right,log,20,62,516,222,"");log.ReadOnly=true;log.DetectUrls=false;
@@ -145,8 +153,8 @@ internal sealed class App : Form {
         Add(right,call,20,391,208,54,"开始通话");Primary(call);
         Add(right,mute,240,391,142,54,"静音");Add(right,interrupt,394,391,142,54,"打断回答");
         Add(right,loss,20,456,516,27,"等待 Desktop 数据");loss.ForeColor=Quiet;
-        Caption(this,28,600,899,"只有点击测试或开始通话才会使用麦克风。静音和挂断都会释放输入设备。");
-        Caption(this,28,626,899,"社区原生客户端   /   AIwork4me     ·     本机连接 127.0.0.1     ·     关闭窗口会停止由本窗口启动的服务。");
+        Caption(this,28,626,899,"只有点击测试或开始通话才会使用麦克风。静音和挂断都会释放输入设备。");
+        Caption(this,28,652,899,"社区原生客户端   /   AIwork4me     ·     本机连接 127.0.0.1     ·     关闭窗口会停止由本窗口启动的服务。");
         Action<Button,Action> bind=(b,fn)=>b.Click+=(s,e)=>Guard(fn);
         bind(refresh,RefreshDevices);bind(test,TestInput);bind(tone,TestOutput);
         bind(privacy,()=>Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone"){UseShellExecute=true}));
@@ -182,7 +190,7 @@ internal sealed class App : Form {
         call.BackColor=session==null?Accent:Color.FromArgb(157,57,41);
         mute.Enabled=interrupt.Enabled=send.Enabled=text.Enabled=ready && session!=null && !stopping;
         mute.Text=muted?"取消静音":"静音";
-        useCard.Enabled=idle;flip.Enabled=useCard.Checked && !stopping;
+        useCard.Enabled=mode.Enabled=idle;flip.Enabled=useCard.Checked && !stopping;
         retry.Enabled=host==null && idle;
     }
 
@@ -269,7 +277,8 @@ internal sealed class App : Form {
         ready=paused=muted=false;turn=ignoreThrough=transcriptTurn=-1;
         previousRole="";log.Clear();text.Clear();
         status.Text="模型准备中，请等候就绪后再说话。";waitUntil=Now+300000;
-        session=new Session(useCard.Checked,Frame,Hangup);
+        // 0 = Video Agent (tools, current behaviour), 1 = Video Chat (plain duplex, no tools).
+        session=new Session(useCard.Checked,mode.SelectedIndex!=1,Frame,Hangup);
         Buttons();session.Connect();
     }
     void ToggleMute(){

@@ -126,6 +126,12 @@ def trial(args):
                     result["failure"] = "listener is not the engine process"
                 else:
                     result["memory_mb"] = [{"t": 0, **(proc.memory_mb() or {})}]
+                    if args.metrics:
+                        sampler = importlib.util.module_from_spec(importlib.util.spec_from_file_location(
+                            "collect_metrics", ROOT / "perf" / "m02" / "collect_metrics.py"))
+                        sampler.__spec__.loader.exec_module(sampler)
+                        sampling = threading.Event()
+                        sampler.start(proc.pid, folder / "metrics.csv", args.metrics_interval, sampling)
                     for n, s in enumerate(sessions):
                         box = {}
                         started = time.monotonic()
@@ -142,7 +148,8 @@ def trial(args):
                                "seconds": round(time.monotonic() - started, 1)}
                         if path.is_file():
                             data = json.loads(path.read_text(encoding="utf-8"))
-                            shutil.copy2(path, folder / f"session-{n:02d}-{s['mode']}.json")
+                            data["warm"] = s["warm"]
+                            perf.write(folder / f"session-{n:02d}-{s['mode']}.json", data)
                             path.unlink()
                             summary_path = folder / f"summary-{s['mode']}.json"
                             summary_path.unlink(missing_ok=True)
@@ -158,6 +165,10 @@ def trial(args):
                             break
                     result["stage_completed"] = all(s.get("completed") for s in result["sessions"]) and len(result["sessions"]) == len(sessions) and proc.exit is None
                 proc.pump(args.settle if proc.exit is None else 0)
+                if args.metrics:
+                    sampling.set()
+                    time.sleep(1)
+                    result["metrics"] = sampler.summarize(folder / "metrics.csv")
         finally:
             proc.terminate()
             result["exit_code"] = proc.exit
@@ -199,6 +210,8 @@ def main():
     parser.add_argument("--settle", type=float, default=3)
     parser.add_argument("--wait-idle", type=int, default=0)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--metrics", action="store_true", help="sample CPU/GPU/NPU/memory counters of the engine into metrics.csv")
+    parser.add_argument("--metrics-interval", type=float, default=1.0)
     args = parser.parse_args()
     trial(args)
 

@@ -25,7 +25,9 @@
 
 每个实验一行追加到 [experiments.jsonl](../perf/m02/experiments.jsonl)，字段：`id`、`phase`、`variable`、`base_experiment`、`repo_commit`、`engine_commit`、`engine_dirty_sha256`、`model_sha256`、`exe_sha256`、`runtime_fingerprint`、`hardware`、`software`、`input_sha256`、`command`、`runs`、`raw_path`（本地 `.local/m02/runs/...`）、`stats_path`、`correctness`、`quality`、`failures`、`conclusion`、`adopted`、`rolled_back`、`date`。汇总到 `results.csv` 与 `summary.json`，所有关键结论可用脚本从原始数据重算。
 
-原始日志、dump、WAV、DLL 留在本机 `.local/m02/runs/`，不提交。
+原始日志、dump、WAV、DLL 留在本机 `.local/m02/runs/`，不提交。用 `python perf/m02/ledger.py append <run目录> --id ... --variable ... --conclusion PASS|FAIL|...` 追加账本。
+
+引擎候选的构建用例在 `perf_ryzen.py` 的 `PATCHED`（`m02-g01`、`m02-g04a`、`m02-g01-g04a`…，源 = de250a94 + windows-compat + `perf/m02/patches/` 组合补丁），在 `.local\perf_build.cmd build --sdk .local\toolchain\rocm --case <用例>`（已加载 vcvars64）下构建；构建与测量不得并行。
 
 ## 阶段与交付
 

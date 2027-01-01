@@ -1,0 +1,124 @@
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+index 3e0ee52..fbc2b30 100644
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -249,2 +249,3 @@ struct audition_weights {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+@@ -328,2 +329,3 @@ struct audition_ctx {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+@@ -362,2 +364,21 @@ struct audition_ctx {
+
++// ggml_conv_1d hardcodes an F16 im2col and passes it as the MUL_MAT src0 with
++// the weights as src1. The CPU backend only accepts F32 activations as src1,
++// so F16 conv weights fail the scheduler. Use an F32 im2col and keep the
++// weights as src0 (F16 weights x F32 activations is supported everywhere).
++static ggml_tensor * audition_conv_1d_ph(
++        ggml_context * ctx,
++        ggml_tensor  * weight,
++        ggml_tensor  * input,
++        int            stride,
++        int            dilation) {
++    ggml_tensor * im2col = ggml_im2col(ctx, weight, input, stride, 0, weight->ne[0] / 2, 0, dilation, 0, false, GGML_TYPE_F32);
++    ggml_tensor * result = ggml_mul_mat(
++        ctx,
++        ggml_reshape_2d(ctx, weight, weight->ne[0] * weight->ne[1], weight->ne[2]),
++        ggml_reshape_2d(ctx, im2col, im2col->ne[0], im2col->ne[2] * im2col->ne[1]));
++    result = ggml_cont(ctx, ggml_transpose(ctx, result));
++    return ggml_reshape_3d(ctx, result, im2col->ne[1], weight->ne[2], im2col->ne[2]);
++}
++
+ struct audition_graph {
+@@ -458,3 +479,3 @@ struct audition_graph {
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+@@ -463,3 +484,3 @@ struct audition_graph {
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 393a189..e1dfec5 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -4067,6 +4067,19 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+     int mmq_x_best  = 0;
+     int ntiles_x_best = INT_MAX;
+ 
++    // ncols_max assumes every token can land in a single tile column range; for MoE that is the
++    // worst case of all tokens routed to one expert, but experts typically receive only
++    // ncols_dst/nchannels_y tokens. Tiling over ~2x that average keeps the common per-expert
++    // tiles filled instead of mostly empty; the 2x covers routing imbalance and larger batches
++    // converge back to ncols_max.
++    // Restricted to RDNA3.5, the only arch this MoE tile sizing was tuned/validated on.
++    // (M02 G01: hand port of AMD-Ecosystem/llama.cpp PR 39, fee8f992, onto OpenBMB de250a94.)
++    int64_t ncols_to_tile = args.ncols_max;
++    if (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc)) {
++        const int64_t ncols_per_expert = (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y;
++        ncols_to_tile = 2*ncols_per_expert < args.ncols_max ? 2*ncols_per_expert : args.ncols_max;
++    }
++
+     for (int mmq_x = 8; mmq_x <= mmq_x_max && ntiles_x_best > 1; mmq_x += 8) {
+         const int granularity = mmq_get_granularity_host(mmq_x, cc);
+ 
+@@ -4074,7 +4087,7 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+             continue;
+         }
+ 
+-        const int ntiles_x = (args.ncols_max + mmq_x - 1) / mmq_x;
++        const int ntiles_x = (ncols_to_tile + mmq_x - 1) / mmq_x;
+ 
+         if (ntiles_x < ntiles_x_best) {
+             mmq_x_best = mmq_x;
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 393a189..af8a49e 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -141,6 +141,10 @@ static constexpr __device__ int get_mmq_x_max_device() {
+ }
+ 
+ static int get_mmq_y_host(const int cc) {
++    // M02 G04a: hand port of AMD-Ecosystem/llama.cpp PR 25, cc66d2c9 (RDNA3.5 MMQ table).
++    if (GGML_CUDA_CC_IS_RDNA3_5(cc)) {
++        return 64;
++    }
+     return GGML_CUDA_CC_IS_AMD(cc) ? (GGML_CUDA_CC_IS_RDNA1(cc) ? 64 : 128) :
+         ((GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_VOLTA) ? 128 : 64);
+ }
+@@ -156,7 +160,9 @@ if (type == GGML_TYPE_NVFP4 || type == GGML_TYPE_MXFP4) {
+ 
+ static constexpr __device__ int get_mmq_y_device() {
+ #if defined(GGML_USE_HIP)
+-#if defined(RDNA1)
++#if defined(RDNA3_5)
++    return 64;
++#elif defined(RDNA1)
+     return 64;
+ #else
+     return 128;
+@@ -297,6 +303,9 @@ static constexpr __device__ int mmq_get_granularity_device(const int /*mmq_x*/)
+ 
+ #if defined(GGML_USE_HIP)
+ static int mmq_get_nwarps_host(const int cc, const int warp_size) {
++    if (GGML_CUDA_CC_IS_RDNA3_5(cc)) {
++        return 4;
++    }
+     return amd_mfma_available(cc) ? 8 : 256/warp_size;
+ }
+ #else
+@@ -306,7 +315,9 @@ static int mmq_get_nwarps_host(const int /*cc*/, const int warp_size) {
+ #endif // (GGML_USE_HIP)
+ 
+ static constexpr __device__ int mmq_get_nwarps_device() {
+-#if defined(AMD_MFMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
++#if defined(RDNA3_5)
++    return 4;
++#elif defined(AMD_MFMA_AVAILABLE) || defined(AMD_WMMA_AVAILABLE)
+     return 8;
+ #else
+     return 256/ggml_cuda_get_physical_warp_size();
