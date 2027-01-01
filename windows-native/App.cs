@@ -386,10 +386,18 @@ internal sealed class App : Form {
             string config=Path.Combine(dir,"backend.txt");
             backend=File.Exists(config)?File.ReadAllText(config,Encoding.UTF8).Trim():Path.GetFullPath(Path.Combine(dir,".."));
         }
-        if(!File.Exists(Path.Combine(backend,"desktop_first.py"))){
+        string settings=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AIwork4me","CPMoRyzen","backend.txt");
+        if(!File.Exists(Path.Combine(backend,"desktop_first.py")) && File.Exists(settings))
+            backend=File.ReadAllText(settings,Encoding.UTF8).Trim();
+        if((ModifierKeys & Keys.Shift)!=0 || !File.Exists(Path.Combine(backend,"desktop_first.py"))){
             using(var pick=new OpenFileDialog{Title="选择已部署的 Desktop 启动器（PR #10 工作树）",Filter="Desktop 启动器|desktop_first.py"}){
                 if(pick.ShowDialog()!=DialogResult.OK){server.Text="未连接，仍可测试设备";return;}
+                if(!String.Equals(Path.GetFileName(pick.FileName),"desktop_first.py",StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("请选取已部署的 desktop_first.py。");
                 backend=Path.GetDirectoryName(pick.FileName);
+                Directory.CreateDirectory(Path.GetDirectoryName(settings));
+                File.WriteAllText(settings,backend,Encoding.UTF8);
             }
         }
         server.Text="正在启动本机服务…";hostError="";

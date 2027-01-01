@@ -5,9 +5,6 @@ on:
     paths:
       - 'windows-native/**'
       - '.github/workflows/native-windows.yml'
-  pull_request:
-    branches: [desktop/first-conversation]
-    paths: ['windows-native/**']
 permissions:
   contents: read
 
@@ -29,6 +26,13 @@ jobs:
           $p = Start-Process .\windows-native\CPMoRyzen.exe -ArgumentList '--window-test' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Window self-test failed' }
           Get-FileHash .\windows-native\CPMoRyzen.exe
+      - name: Test two Windows WebSocket calls with synthetic responses
+        shell: cmd
+        working-directory: windows-native
+        run: |
+          "%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:exe /platform:x64 /out:Loopback.exe /reference:System.dll /reference:System.Core.dll /reference:System.Windows.Forms.dll /reference:System.Web.Extensions.dll Audio.cs Session.cs Loopback.cs
+          if errorlevel 1 exit /b 1
+          Loopback.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: CPMoRyzen-windows-x64

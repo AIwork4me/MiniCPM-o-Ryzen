@@ -8,6 +8,7 @@
 - 从本仓源码启动时，双击 `windows-native\start.cmd`。首次运行调用 Windows 的 .NET Framework 4.x x64 C# 编译器，在本地生成同目录下的 `CPMoRyzen.exe` 并运行自检。修改源码后先关闭旧窗口，运行 `build.cmd` 重新编译。客户端使用 Windows 11 x64 和 .NET Framework 4.8。编译器缺失时，用已安装的 Visual Studio 开发者命令行的 csc 编译同一组源文件。请保留系统的签名与安全检查。
 - 使用仓库现有的 Python、Node、Desktop、引擎和模型。应用会优先识别父目录的 `desktop_first.py`，独立解压时首次打开可选择已经部署的 #10 工作树中该文件。也可在程序旁放一个本地 `backend.txt`，第一行填它所在的工作树根目录，UTF-8 无引号。其他克隆中的资源可用进程环境变量 `CPMO_PERF_HOME`、`CPMO_DESKTOP`、`CPMO_MODELS` 分别指定 #8 的 .local、#6 的 Desktop 源码目录及权重目录。
 - 如果启动器已在这个工作树运行，客户端会核对四个监听 PID 和就绪记录再复用，关窗保留原服务。使用其他入口的会话请先挂断，避免争用同一个模型。需要干净启动时用原来的“CPM-o Desktop 关闭”快捷方式停止已确认归属的旧实例。
+- 手动选择后端后，程序会把路径保存在当前用户的本地应用数据目录。按住 Shift 打开程序可以重选。如果从新建的前端工作树启动，需要复用 #10 已启动的服务，请在程序旁放置上面提到的 backend.txt。
 - 新启动时，程序带 `--no-open` 启动 Python 服务。启动期间可先测麦克风。关窗后由本次创建的服务自行退出。如果在权重检查期间关闭，清理会等到服务进程可识别后完成。服务启动日志在对应工作树的 `.local/first/native-start.log`，不要公开上传。
 
 ## 先试声音
