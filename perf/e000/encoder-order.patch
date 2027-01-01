@@ -1,0 +1,50 @@
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index 5abce0f..f3fa314 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -12304,7 +12304,42 @@ static void duplex_encoder_thread_func(omni_context * ctx_omni, common_params *
+         double vpm_ms = 0.0, apm_ms = 0.0;
+         if (has_img && has_aud) {
+-            auto apm_future = std::async(std::launch::async, apm_task);
+-            vpm_ms = vpm_task();
+-            apm_ms = apm_future.get();
++            // E000 diagnostic. Only the CPU dispatch order changes. No device fences.
++            const char * order = std::getenv("OMNI_E000_ENCODERS");
++            if (!order) {
++                auto apm_future = std::async(std::launch::async, apm_task);
++                vpm_ms = vpm_task();
++                apm_ms = apm_future.get();
++            } else {
++                const auto mark = [](const char * name, const char * phase) {
++                    std::fprintf(stderr, "[e000-host] %s %s\n", name, phase);
++                    std::fflush(stderr);
++                };
++                const auto run_apm = [&]() {
++                    mark("apm", "begin");
++                    const double ms = apm_task();
++                    mark("apm", "return");
++                    return ms;
++                };
++                const auto run_vpm = [&]() {
++                    mark("vpm", "begin");
++                    const double ms = vpm_task();
++                    mark("vpm", "return");
++                    return ms;
++                };
++                const std::string mode(order);
++                if (mode == "apm-first") {
++                    apm_ms = run_apm();
++                    vpm_ms = run_vpm();
++                } else if (mode == "vpm-first") {
++                    vpm_ms = run_vpm();
++                    apm_ms = run_apm();
++                } else if (mode == "parallel") {
++                    auto apm_future = std::async(std::launch::async, run_apm);
++                    vpm_ms = run_vpm();
++                    apm_ms = apm_future.get();
++                } else {
++                    GGML_ABORT("Invalid OMNI_E000_ENCODERS value");
++                }
++            }
+         } else if (has_img) {
+             vpm_ms = vpm_task();
