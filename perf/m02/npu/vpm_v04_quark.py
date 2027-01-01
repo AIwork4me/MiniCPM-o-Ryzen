@@ -41,6 +41,7 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--config", default="XINT8", choices=("XINT8", "A16W8", "A8W8", "BF16", "BFP16"))
     ap.add_argument("--frames", type=int, default=24, help="calibration frames to use")
+    ap.add_argument("--label", default="", help="suffix for the output file name (e.g. the half A/B of a split tower)")
     args = ap.parse_args()
     import copy
     import quark.onnx as qo
@@ -53,7 +54,8 @@ def main():
     config.use_external_data_format = True
     print("QConfig:", config.global_config, "extra:", config.extra_options)
     args.out.mkdir(parents=True, exist_ok=True)
-    out_model = args.out / f"vpm_o5_vit_{args.config.lower()}.onnx"
+    tag = "_" + args.label if args.label else ""
+    out_model = args.out / f"vpm_o5_vit_{args.config.lower()}{tag}.onnx"
     quantizer = ModelQuantizer(config)
     t0 = time.perf_counter()
     quantizer.quantize_model(str(args.model), str(out_model), calibration_data_reader=reader)
@@ -61,7 +63,7 @@ def main():
     total = out_model.stat().st_size + sum(p.stat().st_size for p in args.out.glob(out_model.name + "*") if p != out_model)
     report = {"stage": f"Quark {args.config} quantisation", "config": args.config, "frames": args.frames, "seconds": round(dt, 1),
               "model": out_model.name, "total_mb": round(total / 1e6), "files": sorted(p.name for p in args.out.glob("*"))[:4]}
-    (args.out / f"quant_{args.config.lower()}.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    (args.out / f"quant_{args.config.lower()}{tag}.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False))
 
 
