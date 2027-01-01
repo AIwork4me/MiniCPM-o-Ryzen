@@ -62,7 +62,7 @@ def main():
             sess = ort.InferenceSession(str(args.onnx), so, providers=["CPUExecutionProvider"])
             load_s = time.perf_counter() - t0
             for ref in refs:
-                feeds = {"mel": ref["mel"], "past_k": ref["past_k"], "past_v": ref["past_v"]}
+                feeds = {"mel": ref["mel"], "past_k": ref["past_k"], "past_v": ref["past_v"], "pos": ref["pos"]}
                 ts, outs = bench(lambda f: sess.run(None, f), feeds, args.runs)
                 report["rows"].append({"mode": "ort_cpu", "threads": n, "cached": int(ref["cached"]), "load_s": round(load_s, 1),
                                        "ms": [round(x, 1) for x in ts], "median_ms": round(statistics.median(ts), 1), "agree": agree(outs[0], ref["out"])})
@@ -91,7 +91,7 @@ def main():
                 continue
             req = compiled.create_infer_request()
             for ref in refs:
-                feeds = {"mel": ref["mel"], "past_k": ref["past_k"], "past_v": ref["past_v"]}
+                feeds = {"mel": ref["mel"], "past_k": ref["past_k"], "past_v": ref["past_v"], "pos": ref["pos"]}
                 # asynchronous request with the same buffers each run: what a streaming client does
                 req.start_async(feeds); req.wait()
                 def run(f):

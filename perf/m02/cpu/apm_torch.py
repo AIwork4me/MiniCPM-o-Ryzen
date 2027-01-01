@@ -83,8 +83,9 @@ def build(torch, t):
             self.p2_w, self.p2_b = g("audio_projector.linear2.weight"), g("audio_projector.linear2.bias")
             self.hp = hp
 
-        def forward(self, mel, past_k, past_v, trim_prefix, trim_suffix, pos_offset):
-            # mel [1, 80, F]; past_k/past_v [L, 1, H, S, D]; trim_* and pos_offset are Python ints (fixed shapes)
+        def forward(self, mel, past_k, past_v, pos, trim_prefix, trim_suffix):
+            # mel [1, 80, F]; past_k/past_v [L, 1, H, S, D]; pos [1, T, C] = the positional rows of this
+            # chunk (table[offset:offset+T]), gathered by the caller like the engine does; trim_* are Python ints
             F_frames = mel.shape[2]
             T_full = (F_frames - 1) // 2 + 1                 # conv output length: (F + 2 - 3)/2 + 1
             x = F.gelu(F.conv1d(mel, self.conv1_w, self.conv1_b, stride=1, padding=1))
@@ -92,7 +93,7 @@ def build(torch, t):
             x = x.transpose(1, 2)                                                        # [1, T', C]
             T = T_full - trim_prefix - trim_suffix
             x = x[:, trim_prefix:T_full - trim_suffix]
-            x = x + self.pos[pos_offset:pos_offset + T]
+            x = x + pos
             ks, vs = [], []
             for i, layer in enumerate(self.layers):
                 x, k, v = layer(x, past_k[i], past_v[i], T)
@@ -115,7 +116,7 @@ def main():
     ap.add_argument("--frames", type=int, default=104, help="mel frames of the window (100 + redundancy)")
     ap.add_argument("--prefix", type=int, default=1)
     ap.add_argument("--suffix", type=int, default=1)
-    ap.add_argument("--cached", type=int, default=0, help="cached positions of the exported shape")
+    ap.add_argument("--cached", type=int, default=0, help="cached positions of the reference shape (the exported graph takes pos rows as an input, so any offset works)")
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--save-ref", type=Path, help="save mel/past inputs and the FP32 output for this cached length (.npz)")
     ap.add_argument("--time", action="store_true", help="time the torch forward (FP32, --threads)")
@@ -131,18 +132,19 @@ def main():
     mel = torch.randn(1, hp["n_mel"], args.frames) * 2 - 4          # log-mel range
     pk = torch.randn(hp["n_layer"], 1, H, args.cached, D) * 0.5 if args.cached else torch.zeros(hp["n_layer"], 1, H, 0, D)
     pv = torch.randn(hp["n_layer"], 1, H, args.cached, D) * 0.5 if args.cached else torch.zeros(hp["n_layer"], 1, H, 0, D)
+    pos_rows = model.pos[args.cached:args.cached + T].unsqueeze(0)
     with torch.no_grad():
-        out, k, v = model(mel, pk, pv, args.prefix, args.suffix, args.cached)
+        out, k, v = model(mel, pk, pv, pos_rows, args.prefix, args.suffix)
         if args.time:
             import time
             ts = []
             for _ in range(6):
-                t0 = time.perf_counter(); model(mel, pk, pv, args.prefix, args.suffix, args.cached); ts.append((time.perf_counter() - t0) * 1000)
+                t0 = time.perf_counter(); model(mel, pk, pv, pos_rows, args.prefix, args.suffix); ts.append((time.perf_counter() - t0) * 1000)
             print("torch FP32 ms:", [round(x, 1) for x in ts])
     print("forward ok:", tuple(out.shape), "cache", tuple(k.shape))
     if args.save_ref:
         args.save_ref.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(args.save_ref, mel=mel.numpy(), past_k=pk.numpy(), past_v=pv.numpy(), out=out.numpy(),
+        np.savez(args.save_ref, mel=mel.numpy(), past_k=pk.numpy(), past_v=pv.numpy(), pos=pos_rows.numpy(), out=out.numpy(),
                  frames=args.frames, prefix=args.prefix, suffix=args.suffix, cached=args.cached)
     if args.export:
         args.export.parent.mkdir(parents=True, exist_ok=True)
@@ -155,10 +157,10 @@ def main():
                     super().__init__()
                     self.apm, self.prefix, self.suffix, self.offset = apm, prefix, suffix, offset
 
-                def forward(self, mel, past_k, past_v):
-                    return self.apm(mel, past_k, past_v, self.prefix, self.suffix, self.offset)
+                def forward(self, mel, past_k, past_v, pos):
+                    return self.apm(mel, past_k, past_v, pos, self.prefix, self.suffix)
 
-            torch.onnx.export(Fixed(model, args.prefix, args.suffix, args.cached), (mel, pk, pv), str(args.export), input_names=["mel", "past_k", "past_v"], output_names=["audio_tokens", "present_k", "present_v"],
+            torch.onnx.export(Fixed(model, args.prefix, args.suffix, args.cached), (mel, pk, pv, pos_rows), str(args.export), input_names=["mel", "past_k", "past_v", "pos"], output_names=["audio_tokens", "present_k", "present_v"],
                               opset_version=17, do_constant_folding=True, dynamo=False,
                               dynamic_axes={"past_k": {3: "cached"}, "past_v": {3: "cached"}, "present_k": {3: "total"}, "present_v": {3: "total"}})
         print("exported", args.export, args.export.stat().st_size // 1024, "KiB (+ external weights)")
@@ -168,9 +170,9 @@ def main():
         with torch.no_grad():
             full = torch.randn(1, hp["n_mel"], 2 * args.frames)
             # chunk 1 (prefix 0, suffix 1), chunk 2 (prefix 1, suffix 0), each 50 tokens
-            o1, k1, v1 = model(full[:, :, :args.frames + 2], pk, pv, 0, 1, 0)
+            o1, k1, v1 = model(full[:, :, :args.frames + 2], pk, pv, model.pos[:T].unsqueeze(0), 0, 1)
             pk2 = torch.zeros(hp["n_layer"], 1, H, T, D); pv2 = torch.zeros(hp["n_layer"], 1, H, T, D)
-            o2, _, _ = model(full[:, :, args.frames:], k1, v1, 1, 0, T)
+            o2, _, _ = model(full[:, :, args.frames:], k1, v1, model.pos[T:2 * T].unsqueeze(0), 1, 0)
             print("selftest chunk outputs", tuple(o1.shape), tuple(o2.shape))
 
 
