@@ -18,14 +18,15 @@ import numpy as np
 
 
 class Reader:
-    """One feed per calibration frame; Quark/ORT CalibrationDataReader protocol."""
-    def __init__(self, pixels, pos):
-        self.pixels, self.pos, self.i = pixels, pos, 0
+    """One feed per calibration frame; Quark/ORT CalibrationDataReader protocol. The npz keys name
+    the model's inputs: pixels+pos for the tower or its first half, hidden for the second half."""
+    def __init__(self, arrays):
+        self.arrays, self.keys, self.i = arrays, list(arrays), 0
 
     def get_next(self):
-        if self.i >= len(self.pixels):
+        if self.i >= len(self.arrays[self.keys[0]]):
             return None
-        feed = {"pixels": self.pixels[self.i:self.i + 1], "pos": self.pos[self.i:self.i + 1]}
+        feed = {k: self.arrays[k][self.i:self.i + 1] for k in self.keys}
         self.i += 1
         return feed
 
@@ -45,7 +46,7 @@ def main():
     import quark.onnx as qo
     from quark.onnx import ModelQuantizer
     data = np.load(args.calib)
-    reader = Reader(data["pixels"][:args.frames], data["pos"][:args.frames])
+    reader = Reader({k: data[k][:args.frames] for k in data.files})
     # the new API: ModelQuantizer takes a QConfig (quark.onnx 0.11rc1); get_default_config returns the legacy class
     configs = {"XINT8": qo.XINT8_QCONFIG, "A16W8": qo.A16W8_QCONFIG, "A8W8": qo.A8W8_QCONFIG, "BF16": qo.BF16_QCONFIG, "BFP16": qo.BFP16_QCONFIG}
     config = copy.deepcopy(configs[args.config])
