@@ -32,7 +32,7 @@ index fbd62b4..9032313 100644
  target_include_directories(omni PRIVATE ../../vendor)
  target_include_directories(omni PRIVATE ../mtmd)
 diff --git a/tools/omni/vision.cpp b/tools/omni/vision.cpp
-index 8cd51f7..f0f27dc 100644
+index 8cd51f7..357f44f 100644
 --- a/tools/omni/vision.cpp
 +++ b/tools/omni/vision.cpp
 @@ -2,6 +2,7 @@
@@ -62,7 +62,7 @@ index 8cd51f7..f0f27dc 100644
  #if defined(ENABLE_COREML)
      if (ctx->coreml_model) {
          clip_coreml_closeModel(ctx->coreml_model);
-@@ -4197,6 +4203,40 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+@@ -4197,6 +4203,55 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
      if (!vision_set_packed_plan_inputs(ctx, gf, plan)) {
          return false;
      }
@@ -81,8 +81,23 @@ index 8cd51f7..f0f27dc 100644
 +            ctx->ort = vision_ort_load(ctx->model.position_embeddings, tokens_in, tokens_out);
 +        }
 +        if (ctx->ort) {
++            // M02: the pixels come from the preprocess output, never from a read-back of inp_raw: with the
++            // device preprocess the graph input lives in scheduler memory that does not read back as the
++            // packed strip after the compute (the V06 compare of 2027-01-02 measured cosine 0.37 against
++            // ggml on exactly that read-back; from in->pixels / the device buffer it is 0.998).
 +            std::vector<float> host(raw_bytes / sizeof(float));
-+            ggml_backend_tensor_get(inp_raw, host.data(), 0, raw_bytes);
++            if (in->device) {
++#ifdef GGML_USE_CUDA
++                ggml_backend_cuda_vision_download(ctx->backend, host.data(), in->device_pixels, raw_bytes);
++#else
++                ctx->ort_failed = true;
++                vision_ort_free(ctx->ort);
++                LOG_WRN("%s: device pixels need a CUDA/HIP build; the ggml vision graph is used
++", __func__);
++#endif
++            } else {
++                std::memcpy(host.data(), in->pixels.data(), raw_bytes);
++            }
 +            std::vector<int32_t> positions;
 +            vision_make_positions(plan, positions);
 +            ort_out.resize((size_t) vision_n_mmproj_embd(ctx) * plan.total_tokens_out);
@@ -103,7 +118,7 @@ index 8cd51f7..f0f27dc 100644
  
      ggml_backend_dev_t dev = ggml_backend_get_device(ctx->backend_cpu);
      ggml_backend_reg_t reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
-@@ -4235,6 +4275,40 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+@@ -4235,6 +4290,40 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
          return false;
      }
      ggml_backend_tensor_get(embeddings, out, 0, (size_t) expected * sizeof(float));

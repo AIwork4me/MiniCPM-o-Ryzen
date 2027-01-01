@@ -1,0 +1,248 @@
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+index 3e0ee52..fbc2b30 100644
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -247,6 +247,7 @@ struct audition_weights {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -326,6 +327,7 @@ struct audition_ctx {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -360,6 +362,25 @@ struct audition_ctx {
+     }
+ };
+ 
++// ggml_conv_1d hardcodes an F16 im2col and passes it as the MUL_MAT src0 with
++// the weights as src1. The CPU backend only accepts F32 activations as src1,
++// so F16 conv weights fail the scheduler. Use an F32 im2col and keep the
++// weights as src0 (F16 weights x F32 activations is supported everywhere).
++static ggml_tensor * audition_conv_1d_ph(
++        ggml_context * ctx,
++        ggml_tensor  * weight,
++        ggml_tensor  * input,
++        int            stride,
++        int            dilation) {
++    ggml_tensor * im2col = ggml_im2col(ctx, weight, input, stride, 0, weight->ne[0] / 2, 0, dilation, 0, false, GGML_TYPE_F32);
++    ggml_tensor * result = ggml_mul_mat(
++        ctx,
++        ggml_reshape_2d(ctx, weight, weight->ne[0] * weight->ne[1], weight->ne[2]),
++        ggml_reshape_2d(ctx, im2col, im2col->ne[0], im2col->ne[2] * im2col->ne[1]));
++    result = ggml_cont(ctx, ggml_transpose(ctx, result));
++    return ggml_reshape_3d(ctx, result, im2col->ne[1], weight->ne[2], im2col->ne[2]);
++}
++
+ struct audition_graph {
+     audition_ctx * ctx;
+     const audition_model & model;
+@@ -456,12 +477,12 @@ struct audition_graph {
+             //         model.whisper_e_conv_1_w->ne[2], model.whisper_e_conv_1_w->ne[3]);
+             
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+             cur = ggml_gelu(ctx0, cur);
+             
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+             cur = ggml_gelu(ctx0, cur);
+ 
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index 5abce0f..b5f6a67 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -11687,8 +11687,12 @@ static void t2w_thread_func_o5(omni_context * ctx) {
+             new_turn = event->is_final;
+         }
+         if (ctx->unit_timing_cb) {
+-            const double t2w_unit_ms = (success && !event->audio_tokens.empty()) ? t2w_ms : -1.0;
+-            ctx->unit_timing_cb(event->unit_index, event->tts_prep_ms, event->tts_ms, t2w_unit_ms);
++            // M02: this event's vocoder time (0 when it produced no audio) and whether it closes the
++            // unit's T2W stream (the same boundary that sends the unit's PCM). The metrics owner sums
++            // the former over the unit and releases the unit's metrics event on the latter.
++            const double t2w_unit_ms = (success && !event->audio_tokens.empty()) ? t2w_ms : 0.0;
++            const bool t2w_unit_done = !ctx->duplex_mode || event->is_chunk_end || event->is_final;
++            ctx->unit_timing_cb(event->unit_index, event->tts_prep_ms, event->tts_ms, t2w_unit_ms, t2w_unit_done);
+         }
+     }
+ }
+diff --git a/tools/omni/omni.h b/tools/omni/omni.h
+index 0a6eb4c..d9edaec 100644
+--- a/tools/omni/omni.h
++++ b/tools/omni/omni.h
+@@ -360,7 +360,9 @@ struct tts_weights {
+ // ============================================================================
+ using audio_output_cb_t = std::function<void(const float * samples, int n_samples, int sample_rate, bool is_final)>;
+ // FC: called by the T2W thread after each unit (including listen units); -1 = not measured
+-using unit_timing_cb_t = std::function<void(int unit_index, double tts_prep_ms, double tts_ms, double token2wav_ms)>;
++using unit_timing_cb_t = std::function<void(int unit_index, double tts_prep_ms, double tts_ms, double token2wav_ms, bool t2w_unit_done)>;  // M02: token2wav_ms is this event's vocoder time (0 when it produced no audio); t2w_unit_done is
++  // true for the event that closes the unit's T2W stream (flush or final), so the owner can
++  // accumulate the unit's vocoder time and release its metrics event only then.
+ 
+ // Resolve a component GGUF inside `dir` (canonical name first, then any *.gguf).
+ inline std::string omni_resolve_model_file(const std::string & dir, const std::string & canonical_name, bool want_projector) {
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+index 81f99f6..3cffb49 100644
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -8,6 +8,7 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <map>
++#include <set>
+ #include <memory>
+ #include <thread>
+ #include <vector>
+@@ -1345,41 +1346,70 @@ struct FcOutboundWriter {
+     }
+ };
+ 
+-// Defer an FC Unit's metrics event until its T2W timing callback arrives so
+-// cost_tts_prep_ms / cost_tts_ms / cost_token2wav_ms can be filled in. Both
+-// the decode thread and the T2W thread write the same table; whichever arrives
+-// first stores its half, the second publishes the event.
++// Defer an FC Unit's metrics event until the T2W thread has closed the unit's stream, so
++// cost_tts_prep_ms / cost_tts_ms / cost_token2wav_ms describe the whole unit. The T2W thread runs
++// several events per unit (most produce no audio) and may lag the decoder by seconds: every
++// event's vocoder time is added to its unit (M02: before, only the last value before the commit
++// survived and a spoken unit could be reported with cost_token2wav_ms = null), and the event is
++// published when the closing (flush / final) callback has arrived, or 2 s after the commit as a
++// fallback when the T2W stream never closes. Both threads write the same table under one mutex.
+ struct FcMetricsState {
+     explicit FcMetricsState(std::shared_ptr<FcOutboundQueue> out) : out(std::move(out)) {}
+     std::shared_ptr<FcOutboundQueue> out;
+     std::mutex mtx;
+     struct Entry {
+         bool scheduled = false;
+-        bool timing_ready = false;
++        bool t2w_done = false;
+         json event;
+         double tts_prep_ms = -1.0;
+         double tts_ms = -1.0;
+-        double token2wav_ms = -1.0;
++        double token2wav_ms = 0.0;   // summed over the unit's T2W events
++        int t2w_events = 0;
++        std::chrono::steady_clock::time_point committed_at;
+     };
+     std::map<int, Entry> units;
++    std::set<int> reported;          // units whose metrics event went out: later vocoder callbacks are ignored
++    static constexpr double fallback_s = 2.0;
++
++    void release_locked(std::map<int, Entry>::iterator it, json & ready) {
++        apply_timing(it->second);
++        ready = std::move(it->second.event);
++        reported.insert(it->first);
++        while (reported.size() > 512) {
++            reported.erase(reported.begin());
++        }
++        units.erase(it);
++    }
+ 
+     void publish(int unit_index, json event) {
+         std::vector<json> flush;
+         json ready;
+         {
+             std::lock_guard<std::mutex> lk(mtx);
++            const auto now = std::chrono::steady_clock::now();
++            // fallback: a unit whose T2W stream never closed goes out 2 s after its commit
++            for (auto it = units.begin(); it != units.end();) {
++                if (it->second.scheduled && !it->second.t2w_done && it->first != unit_index &&
++                    std::chrono::duration<double>(now - it->second.committed_at).count() >= fallback_s) {
++                    json late;
++                    release_locked(it, late);
++                    flush.push_back(std::move(late));
++                } else {
++                    ++it;
++                }
++            }
+             Entry & e = units[unit_index];
+             e.scheduled = true;
++            e.committed_at = now;
+             e.event = std::move(event);
+-            if (e.timing_ready) {
+-                apply_timing(e);
+-                ready = std::move(e.event);
+-                units.erase(unit_index);
++            if (e.t2w_done) {
++                release_locked(units.find(unit_index), ready);
+             }
+             while (units.size() > 256) {
+                 auto it = units.begin();
+                 if (it->second.scheduled) {
+                     flush.push_back(std::move(it->second.event));
++                    reported.insert(it->first);
+                 }
+                 units.erase(it);
+             }
+@@ -1392,18 +1422,24 @@ struct FcMetricsState {
+         }
+     }
+ 
+-    void on_timing(int unit_index, double tts_prep_ms, double tts_ms, double token2wav_ms) {
++    void on_timing(int unit_index, double tts_prep_ms, double tts_ms, double token2wav_ms, bool t2w_unit_done) {
+         json ready;
+         {
+             std::lock_guard<std::mutex> lk(mtx);
++            if (unit_index < 0 || reported.count(unit_index)) {
++                return;  // vocoder work of a unit already reported (or no unit) changes nothing
++            }
+             Entry & e = units[unit_index];
+-            e.timing_ready = true;
+-            e.tts_prep_ms = tts_prep_ms;
+-            e.tts_ms = tts_ms;
+-            e.token2wav_ms = token2wav_ms;
+-            if (e.scheduled) {
++            e.t2w_events++;
++            e.token2wav_ms += std::max(0.0, token2wav_ms);
++            if (tts_prep_ms >= 0.0) e.tts_prep_ms = tts_prep_ms;
++            if (tts_ms >= 0.0) e.tts_ms = tts_ms;
++            if (t2w_unit_done) e.t2w_done = true;
++            if (e.scheduled && e.t2w_done) {
+                 apply_timing(e);
++                e.event["t2w_events"] = e.t2w_events;
+                 ready = std::move(e.event);
++                reported.insert(unit_index);
+                 units.erase(unit_index);
+             }
+         }
+@@ -2194,8 +2230,8 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+         if (parsed_init.use_tts && parsed_init.generate_audio && octx->token2wav_initialized) {
+             fc_metrics = std::make_shared<FcMetricsState>(fc_out);
+             octx->unit_timing_cb = [fc_metrics](int unit_index, double tts_prep_ms,
+-                                                double tts_ms, double token2wav_ms) {
+-                fc_metrics->on_timing(unit_index, tts_prep_ms, tts_ms, token2wav_ms);
++                                                double tts_ms, double token2wav_ms, bool t2w_unit_done) {
++                fc_metrics->on_timing(unit_index, tts_prep_ms, tts_ms, token2wav_ms, t2w_unit_done);
+             };
+         }
+         // Continuous writer: sends late T2W audio immediately instead of
+@@ -2402,7 +2438,6 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             const auto t_prefill_end = std::chrono::steady_clock::now();
+             const double prefill_ms = elapsed_ms(t_prefill_start, t_prefill_end);
+             stamp_progress(); // prefill finished
+-            const int fc_unit_index = octx->fc_unit_index;
+ 
+             // The dedicated FC writer streams events while this handler waits for
+             // both segments. Only a successful non-spoken decode commits the unit.
+@@ -2447,6 +2482,9 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             }
+             {
+                 // Per-Unit metrics event on the FC realtime stream.
++                // Prefill only queued work. Read the index after both decodes
++                // completed, before this WS handler can submit the next unit.
++                const int fc_unit_index = octx->fc_unit_index;
+                 const int steps = octx->fc_last_non_spoken_steps.load(std::memory_order_relaxed);
+                 json m;
+                 m["type"] = "response.unit.metrics";

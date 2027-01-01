@@ -1,0 +1,281 @@
+{
+ "stage": "V06 in-process ONNX vision tower vs the engine's ggml tower, real 504x392 frames (M02 Phase 4)",
+ "date": "2027-01-02",
+ "first_compare": {
+  "run": "ORT v5 engine, OMNI_VISION_ORT_COMPARE=1, 10 units, .local/m02/ort-smoke-compare/server.log",
+  "cosine_min": 0.1764,
+  "cosine_mean": 0.4189,
+  "relative_l2": 1.0104,
+  "verdict": "not equivalent"
+ },
+ "model_itself": {
+  "check": "f16 1008x63 ONNX on ORT CPU vs PyTorch FP32 refs (calib/test set)",
+  "cosine_min": 0.999987,
+  "cosine_mean": 0.999998,
+  "relative_l2": 0.001777
+ },
+ "root_causes": [
+  {
+   "cause": "tile orientation",
+   "finding": "the engine's overview tile is 504 wide x 392 tall = 28 rows x 36 columns (positions of the V00 dump: row 0 = floor(70*x/36)); every export/calibration made with --grid 36x28 (v06 f16 model, FP32 A/B halves, calib_36x28, Quark inputs) was transposed and is discarded",
+   "evidence": "vpm_v01_rect.py --grid 36x28 gives engine_vs_tower_position_indices.equal=false; --grid 28x36 gives equal=true"
+  },
+  {
+   "cause": "pixel read-back in the device preprocess path",
+   "finding": "with the HIP device preprocess (the engine default, 'preprocess: device') the packed graph input inp_raw does not read back as the pixel strip after the compute: the read-back has no spatial continuity (adjacent-x |diff| 0.058 vs 0.059 shuffled for planes 0/1, std 0.79 in plane 2) while the conv output is a consistent linear image of real pixels; the ORT hook and the V00 dump read exactly that memory",
+   "evidence": "least-squares reconstruction of the conv input from patch_bias.bin: per-channel means -0.667/-0.636/-0.570, equal to the CPU-preprocess dump; cosine(read-back, conv input) 0.14-0.29"
+  },
+  {
+   "fix": "the hook now takes the pixels from the preprocess output (in->pixels, or the device buffer via ggml_backend_cuda_vision_download when in->device); V00 dumps are taken with OMNI_VISION_PREPROCESS=cpu"
+  }
+ ],
+ "tower_vs_engine_cpu_preprocess": {
+  "dump": "F-DUMP run + Omni_DEBUG_GRAPH=1, OMNI_VISION_PREPROCESS=cpu, .local/m02/npu/vdump-36x28/vd4",
+  "stages_torch_vs_engine": {
+   "pos_embed": {
+    "tokens": 1008,
+    "cosine_min": 0.999998,
+    "cosine_mean": 0.999999,
+    "relative_l2": 0.001168,
+    "ref_absmax": 48.902435
+   },
+   "layer_out_0": {
+    "tokens": 1008,
+    "cosine_min": 0.999722,
+    "cosine_mean": 0.999963,
+    "relative_l2": 0.009285,
+    "ref_absmax": 24.914154
+   },
+   "layer_out_1": {
+    "tokens": 1008,
+    "cosine_min": 0.998776,
+    "cosine_mean": 0.999821,
+    "relative_l2": 0.019559,
+    "ref_absmax": 22.328217
+   },
+   "layer_out_2": {
+    "tokens": 1008,
+    "cosine_min": 0.998255,
+    "cosine_mean": 0.99965,
+    "relative_l2": 0.026601,
+    "ref_absmax": 23.323822
+   },
+   "layer_out_3": {
+    "tokens": 1008,
+    "cosine_min": 0.997959,
+    "cosine_mean": 0.999524,
+    "relative_l2": 0.03087,
+    "ref_absmax": 24.235443
+   },
+   "layer_out_4": {
+    "tokens": 1008,
+    "cosine_min": 0.997799,
+    "cosine_mean": 0.999545,
+    "relative_l2": 0.03018,
+    "ref_absmax": 21.502045
+   },
+   "layer_out_5": {
+    "tokens": 1008,
+    "cosine_min": 0.997961,
+    "cosine_mean": 0.999561,
+    "relative_l2": 0.029371,
+    "ref_absmax": 19.074799
+   },
+   "layer_out_6": {
+    "tokens": 1008,
+    "cosine_min": 0.999507,
+    "cosine_mean": 0.999833,
+    "relative_l2": 0.019351,
+    "ref_absmax": 17.189545
+   },
+   "vit_merger_attn_inp_normed": {
+    "tokens": 1008,
+    "cosine_min": 0.999149,
+    "cosine_mean": 0.999724,
+    "relative_l2": 0.023517,
+    "ref_absmax": 11.251035
+   },
+   "vit_merger_attn_residual": {
+    "tokens": 1008,
+    "cosine_min": 0.999707,
+    "cosine_mean": 0.999926,
+    "relative_l2": 0.012152,
+    "ref_absmax": 30.357819
+   },
+   "vit_merger_ds_out": {
+    "tokens": 252,
+    "cosine_min": 0.996812,
+    "cosine_mean": 0.998619,
+    "relative_l2": 0.056043,
+    "ref_absmax": 14.231321
+   },
+   "layer_out_7": {
+    "tokens": 252,
+    "cosine_min": 0.997758,
+    "cosine_mean": 0.998853,
+    "relative_l2": 0.048447,
+    "ref_absmax": 10.924647
+   },
+   "layer_out_8": {
+    "tokens": 252,
+    "cosine_min": 0.997626,
+    "cosine_mean": 0.999121,
+    "relative_l2": 0.042087,
+    "ref_absmax": 11.925624
+   },
+   "layer_out_9": {
+    "tokens": 252,
+    "cosine_min": 0.997049,
+    "cosine_mean": 0.99932,
+    "relative_l2": 0.010559,
+    "ref_absmax": 908.068909
+   },
+   "layer_out_10": {
+    "tokens": 252,
+    "cosine_min": 0.996732,
+    "cosine_mean": 0.999419,
+    "relative_l2": 0.009954,
+    "ref_absmax": 908.604309
+   },
+   "layer_out_11": {
+    "tokens": 252,
+    "cosine_min": 0.996435,
+    "cosine_mean": 0.999474,
+    "relative_l2": 0.009914,
+    "ref_absmax": 908.783325
+   },
+   "layer_out_12": {
+    "tokens": 252,
+    "cosine_min": 0.993575,
+    "cosine_mean": 0.999457,
+    "relative_l2": 0.010521,
+    "ref_absmax": 908.549194
+   },
+   "layer_out_13": {
+    "tokens": 252,
+    "cosine_min": 0.992489,
+    "cosine_mean": 0.999449,
+    "relative_l2": 0.010685,
+    "ref_absmax": 907.860962
+   },
+   "layer_out_14": {
+    "tokens": 252,
+    "cosine_min": 0.984183,
+    "cosine_mean": 0.999393,
+    "relative_l2": 0.012112,
+    "ref_absmax": 909.054321
+   },
+   "layer_out_15": {
+    "tokens": 252,
+    "cosine_min": 0.985488,
+    "cosine_mean": 0.999333,
+    "relative_l2": 0.012824,
+    "ref_absmax": 912.170166
+   },
+   "layer_out_16": {
+    "tokens": 252,
+    "cosine_min": 0.982568,
+    "cosine_mean": 0.999262,
+    "relative_l2": 0.014602,
+    "ref_absmax": 912.588989
+   },
+   "layer_out_17": {
+    "tokens": 252,
+    "cosine_min": 0.900661,
+    "cosine_mean": 0.998789,
+    "relative_l2": 0.018893,
+    "ref_absmax": 924.848267
+   },
+   "layer_out_18": {
+    "tokens": 252,
+    "cosine_min": 0.872756,
+    "cosine_mean": 0.998568,
+    "relative_l2": 0.020951,
+    "ref_absmax": 927.170959
+   },
+   "layer_out_19": {
+    "tokens": 252,
+    "cosine_min": 0.807208,
+    "cosine_mean": 0.998255,
+    "relative_l2": 0.024797,
+    "ref_absmax": 927.918091
+   },
+   "layer_out_20": {
+    "tokens": 252,
+    "cosine_min": 0.754674,
+    "cosine_mean": 0.998051,
+    "relative_l2": 0.027342,
+    "ref_absmax": 931.890747
+   },
+   "layer_out_21": {
+    "tokens": 252,
+    "cosine_min": 0.71081,
+    "cosine_mean": 0.99789,
+    "relative_l2": 0.030725,
+    "ref_absmax": 933.637085
+   },
+   "layer_out_22": {
+    "tokens": 252,
+    "cosine_min": 0.724639,
+    "cosine_mean": 0.997917,
+    "relative_l2": 0.031886,
+    "ref_absmax": 933.825317
+   },
+   "layer_out_23": {
+    "tokens": 252,
+    "cosine_min": 0.736185,
+    "cosine_mean": 0.99791,
+    "relative_l2": 0.033691,
+    "ref_absmax": 935.216309
+   },
+   "layer_out_24": {
+    "tokens": 252,
+    "cosine_min": 0.774889,
+    "cosine_mean": 0.998037,
+    "relative_l2": 0.036823,
+    "ref_absmax": 934.50116
+   },
+   "layer_out_25": {
+    "tokens": 252,
+    "cosine_min": 0.798924,
+    "cosine_mean": 0.998006,
+    "relative_l2": 0.040826,
+    "ref_absmax": 927.555847
+   },
+   "layer_out_26": {
+    "tokens": 252,
+    "cosine_min": 0.988155,
+    "cosine_mean": 0.999927,
+    "relative_l2": 0.045388,
+    "ref_absmax": 917.368347
+   },
+   "post_ln": {
+    "tokens": 252,
+    "cosine_min": 0.994972,
+    "cosine_mean": 0.999969,
+    "relative_l2": 0.007948,
+    "ref_absmax": 30.606577
+   },
+   "merger_out": {
+    "tokens": 63,
+    "cosine_min": 0.914369,
+    "cosine_mean": 0.997791,
+    "relative_l2": 0.051393,
+    "ref_absmax": 1.240234
+   }
+  },
+  "final": {
+   "tokens": 63,
+   "cosine_min": 0.914369,
+   "cosine_mean": 0.997791,
+   "relative_l2": 0.051393,
+   "ref_absmax": 1.240234
+  },
+  "reading": "the exporter's PyTorch tower reproduces every engine stage (pos_embed 0.999999; every layer >= 0.9968 min; merger_out mean 0.9978, min 0.914, rel_l2 0.051 = F16 HIP vs FP32 spread through 900-magnitude intermediates)"
+ },
+ "not_yet": [
+  "ORT v6 compare smoke with the pixel-source fix",
+  "NPU (VitisAI) run of a 28x36 model"
+ ],
+ "status": "PRELIMINARY (functional evidence; no timing)"
+}

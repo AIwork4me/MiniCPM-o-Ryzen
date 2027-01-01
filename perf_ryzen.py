@@ -42,8 +42,13 @@ PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            # Phase 3 decode A/B on one binary: GGML_M02_MMVQ_OFF=1 routes small batches through MMQ.
            "m02-t03-knobs":"m02/patches/apm-fix+g01+metrics+knobs.patch",
            # Phase 6 / V06: the vision tower through ONNX Runtime inside the engine (OMNI_VISION_ORT_MODEL).
-           "m02-t03-ort":"m02/patches/apm-fix+g01+metrics+ort.patch"}
+           "m02-t03-ort":"m02/patches/apm-fix+g01+metrics+ort.patch",
+           # Token2Wav attribution on top of the index fix (metrics-t2w.patch): per-unit vocoder time summed
+           # over the unit's T2W events, metrics event released when the unit's T2W stream closes
+           "m02-t02-t2w":"m02/patches/apm-fix+metrics+t2w.patch","m02-t03-t2w":"m02/patches/apm-fix+g01+metrics+t2w.patch",
+           "m02-t03-ovapm":"m02/patches/apm-fix+g01+metrics+ovapm.patch"}
 CMAKE_EXTRA = {"m02-t03-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
+               "m02-t03-ovapm":["-DENABLE_OV_APM=ON","-DOV_ROOT=" + (Path(__file__).resolve().parent / ".local/m02/venv-ov/Lib/site-packages/openvino").as_posix()],
                "m02-t03-ort":["-DENABLE_ORT_VISION=ON","-DORT_ROOT=C:/Program Files/RyzenAI/1.7.1/onnxruntime"]}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
