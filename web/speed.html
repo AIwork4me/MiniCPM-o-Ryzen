@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>耗时卡 · 只共享此标签页</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:#f6f7ef;color:#122b25;font-family:system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(88vw,120vh);padding:3vh 0}
+header,section,footer{display:flex;align-items:center;justify-content:space-between}
+header{color:#32584a;font-size:clamp(14px,3vmin,32px);font-weight:600;letter-spacing:.04em}
+section{padding:1vmin 0;border-bottom:1px solid #bdc9bc;font-size:clamp(24px,8vmin,94px);font-weight:600}
+section:first-of-type{margin-top:3vh;border-top:2px solid #18392c}
+section+section{color:#03644e}
+strong{font-variant-numeric:tabular-nums;font-size:clamp(64px,18vmin,200px);letter-spacing:-.04em}
+small{font-size:.42em;margin-left:.2em}
+footer{padding-top:4vh;gap:12px}
+button{color:white;background:#123d32;border:0;border-radius:12px;font:inherit;font-weight:600;padding:14px 22px;cursor:pointer}
+button:hover{background:#005e43}button:focus-visible{outline:4px solid #db883d;outline-offset:4px}
+footer span{font-size:clamp(12px,2.4vmin,24px);color:#445e56}
+@media (max-aspect-ratio:3/4){main{width:90vw}section{padding:5vh 0;font-size:7vw}strong{font-size:21vw}footer span{max-width:48%}}
+</style>
+<main>
+<header><span>同一任务耗时</span><span>教学样例</span></header>
+<section>优化前<strong>60<small>秒</small></strong></section>
+<section>优化后<strong><span id="seconds" aria-live="polite">30</span><small>秒</small></strong></section>
+<footer><span>演讲彩排 · 数据仅作演示</span><button type="button">切换数据</button></footer>
+</main>
+<script>
+const value=document.querySelector('#seconds');
+document.querySelector('button').onclick=()=>{value.textContent=value.textContent==='30'?'20':'30'};
+</script>
+</html>

@@ -2,7 +2,13 @@
 
 把生活中的一个问题做成能现场验证的小应用，拍下模型如何回应，再用真实传播数据决定下一期。目标平台为 Windows x64、AMD Ryzen AI Max+ 395 / Max+ PRO 395 和 Radeon 8060S。此项目由社区独立开发。
 
-**当前状态**　制作台、两套交互、道具页和投稿台账可脱离模型运行。Windows 编译、O5 会话、GPU 卸载、音视频和打断效果仍需真机验收。排练不含推理，没有参赛或投流记录。
+**当前状态**　[E000 实测](perf/e000/MATRIX.md)已在 Windows 和 Radeon 8060S 上完成 MiniCPM-o 5.5 引擎的音视频回放、工具调用与语音输出。[Desktop 首次对话](reviews/m01-desktop-first.md)已在同一台机器上走通真实页面、本地推理、语音输出、工具调用与回执、会话释放；真人听感待本人体验。
+
+## 先试 Desktop 本地对话
+
+已有 #8 的 B0-fixed 引擎和 #6 的 Desktop 源码时，按 [首次对话任务](missions/01-desktop-first.md) 编译桌面组件，运行 `python desktop_first.py --check` 和 `python desktop_first.py --smoke`。准备好后双击 [start-desktop.cmd](start-desktop.cmd)。它会打开上游 Desktop 网页、耗时卡和演示台。由本人接通麦克风和选择共享内容。Desktop 可在本机保存语音与转写。关闭用 [stop-desktop.cmd](stop-desktop.cmd)，或在启动器窗口按 Ctrl+C。
+
+开场说“你好，能听见我吗？”听到回答后只共享耗时卡，试着把两倍说成三倍。合成测试、真人对话和可拍摄分别验收。引擎每单元约 1.65 秒慢于 1 秒节拍时，上游适配器会丢弃排队的音频单元；短句、留停顿比连续长句更容易被听全。纯音频通话中途切不到视频（`frontend-only` 没有后台模型做会话切换），开局就在“会话选项”里勾“视频”。单次通话约 10 分钟会填满 16K 上下文，到时挂断重连。
 
 ## 先试作品，再装模型
 
@@ -28,17 +34,9 @@ node scripts/board.mjs 002-speed
 
 标题是待验证的创意。没有实际叫停就改标题。可打印 [无真实身份信息的道具](web/props.html)。
 
-## Windows 真机
+## Windows 部署资料
 
-先读 [部署与排错](docs/windows.md) 和 [第一项任务](missions/01-windows.md)。Python 直接调用 Git、CMake、pnpm 和 Node。模型包约 22.97 GiB，默认从 ModelScope 获取，支持指定现有目录。以下命令会下载、构建和启动本机服务。
-
-```powershell
-python ryzen.py doctor
-python ryzen.py setup --backend hip
-python ryzen.py serve --backend hip --work 001-backpack
-```
-
-打开 [CPM-o Desktop 源码版界面](http://127.0.0.1:46300) 和 [演示台](http://127.0.0.1:8765)，按部署文档选择本机端点、审核工具、配置提示词。仅在授权后开启麦克风和摄像头。服务只绑定回环地址。第三方软件是否联网仍需单独验证。
+首次搭建参考 [部署资料](docs/windows.md)、[引擎构建](perf/README.md) 和 [E000 的 R1 修复](perf/e000/MATRIX.md)。8060S 和 ROCm 10.2 请使用上方专用入口。早期文档中的 `ryzen.py serve` 没有集成 E000 的两项修复。
 
 ## 持续制作
 
@@ -53,7 +51,7 @@ python ryzen.py serve --backend hip --work 001-backpack
 
 ```powershell
 python -m unittest discover -s tests -v
-node --test tests/scene.test.mjs
+node --test tests/scene.test.mjs tests/fc-bench.test.mjs tests/desktop-first.test.mjs perf/e000/probe.test.mjs
 ```
 
 原始数据、账号后台、运行日志和模型放在被 Git 忽略的 `.local/`。不要强制加入版本库。MIT 适用于本项目原创代码。外部模型、代码和素材沿用各自许可证，见 [上游记录](docs/windows.md)。
