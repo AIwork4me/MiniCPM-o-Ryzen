@@ -1,0 +1,792 @@
+{
+  "collected_at": "2027-01-02T00:49:47+0800",
+  "collector_sha256": "bb76b784d08b2132c29f57e89a9c1cf0d11fb51353eec5b91db54b5eef293a99",
+  "system": {
+    "os": {
+      "caption": "Microsoft Windows 11 家庭版 中文版",
+      "version": "10.0.26300",
+      "build": "26300",
+      "arch": "64 位",
+      "totalVisibleGB": 123.65,
+      "freePhysicalGB": 28.91
+    },
+    "computer": {
+      "vendor": "ASUS",
+      "model": "ProArt PX13 HN7306EA",
+      "hypervisor": true,
+      "totalPhysicalGB": 123.65,
+      "bios": "HN7306EA.310",
+      "biosDate": "/Date(1783468800000)/"
+    },
+    "cpu": {
+      "name": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          ",
+      "cores": 16,
+      "threads": 32,
+      "maxMHz": 3000,
+      "currentMHz": 3000,
+      "socket": "FP11LPDDR5x",
+      "l2KB": 16384,
+      "l3KB": 65536,
+      "isa": {
+        "Sse2": "unknown",
+        "Avx": "unknown",
+        "Avx2": "unknown",
+        "Fma": "unknown",
+        "Avx512F": "unknown",
+        "Avx512Bw": "unknown",
+        "Avx512Vnni": "unknown",
+        "AvxVnni": "unknown",
+        "Bmi1": "unknown",
+        "Bmi2": "unknown",
+        "Lzcnt": "unknown",
+        "Popcnt": "unknown",
+        "Aes": "unknown",
+        "F16c": "unknown"
+      }
+    },
+    "memory": [
+      {
+        "Capacity": 17179869184,
+        "Speed": 8533,
+        "ConfiguredClockSpeed": 8000,
+        "Manufacturer": "Hynix",
+        "PartNumber": "H58G78CK8BX185      "
+      },
+      {
+        "Capacity": 17179869184,
+        "Speed": 8533,
+        "ConfiguredClockSpeed": 8000,
+        "Manufacturer": "Hynix",
+        "PartNumber": "H58G78CK8BX185      "
+      },
+      {
+        "Capacity": 17179869184,
+        "Speed": 8533,
+        "ConfiguredClockSpeed": 8000,
+        "Manufacturer": "Hynix",
+        "PartNumber": "H58G78CK8BX185      "
+      },
+      {
+        "Capacity": 17179869184,
+        "Speed": 8533,
+        "ConfiguredClockSpeed": 8000,
+        "Manufacturer": "Hynix",
+        "PartNumber": "H58G78CK8BX185      "
+      },
+      {
+        "Capacity": 17179869184,
+        "Speed": 8533,
+        "ConfiguredClockSpeed": 8000,
+        "Manufacturer": "Hynix",
+        "PartNumber": "H58G78CK8BX185      "
+      },
+      {
+        "Capacity": 17179869184,
+        "Speed": 8533,
+        "ConfiguredClockSpeed": 8000,
+        "Manufacturer": "Hynix",
+        "PartNumber": "H58G78CK8BX185      "
+      },
+      {
+        "Capacity": 17179869184,
+        "Speed": 8533,
+        "ConfiguredClockSpeed": 8000,
+        "Manufacturer": "Hynix",
+        "PartNumber": "H58G78CK8BX185      "
+      },
+      {
+        "Capacity": 17179869184,
+        "Speed": 8533,
+        "ConfiguredClockSpeed": 8000,
+        "Manufacturer": "Hynix",
+        "PartNumber": "H58G78CK8BX185      "
+      }
+    ],
+    "pageFile": {
+      "Name": "C:\\pagefile.sys",
+      "AllocatedBaseSize": 7936,
+      "CurrentUsage": 86
+    },
+    "gpuAdapters": [
+      {
+        "name": "GameViewer Virtual Display Adapter",
+        "driver": "15.6.5.199",
+        "driverDate": "/Date(1772236800000)/",
+        "adapterRAM": null,
+        "pnp": "ROOT\\DISPLAY\\0000",
+        "qwMemorySize": null,
+        "dedicatedSegment": null,
+        "sharedSegment": null
+      },
+      {
+        "name": "AMD Radeon(TM) 8060S Graphics",
+        "driver": "32.0.22032.6002",
+        "driverDate": "/Date(1765756800000)/",
+        "adapterRAM": 4293918720,
+        "pnp": "PCI\\VEN_1002&DEV_1586&SUBSYS_17141043&REV_C1\\4&35FE04F8&0&0041",
+        "qwMemorySize": null,
+        "dedicatedSegment": null,
+        "sharedSegment": null
+      }
+    ],
+    "gpuDrivers": {
+      "DeviceName": "AMD Radeon(TM) 8060S Graphics",
+      "DriverVersion": "32.0.22032.6002",
+      "DriverDate": "/Date(1765756800000)/",
+      "InfName": "oem30.inf"
+    },
+    "npu": {
+      "present": true,
+      "devices": [
+        {
+          "Status": "OK",
+          "Class": "ComputeAccelerator",
+          "FriendlyName": "NPU Compute Accelerator Device",
+          "InstanceId": "PCI\\VEN_1022&DEV_17F0&SUBSYS_20CF1043&REV_11\\4&23445453&0&0142"
+        },
+        {
+          "Status": "OK",
+          "Class": "HIDClass",
+          "FriendlyName": "Microsoft Input Configuration Device",
+          "InstanceId": "HID\\ASCP1A03&COL03\\4&2545550&0&0002"
+        }
+      ],
+      "drivers": [
+        {
+          "DeviceName": "Microsoft Input Configuration Device",
+          "DriverVersion": "10.0.26100.1150",
+          "DriverDate": "/Date(1150848000000)/",
+          "InfName": "mtconfig.inf",
+          "DriverProviderName": "Microsoft"
+        },
+        {
+          "DeviceName": "USB Input Device",
+          "DriverVersion": "10.0.26100.10068",
+          "DriverDate": "/Date(1150848000000)/",
+          "InfName": "input.inf",
+          "DriverProviderName": "Microsoft"
+        },
+        {
+          "DeviceName": "NPU Compute Accelerator Device",
+          "DriverVersion": "32.0.20102.3930",
+          "DriverDate": "/Date(1778112000000)/",
+          "InfName": "oem85.inf",
+          "DriverProviderName": "AMD"
+        },
+        {
+          "DeviceName": "USB Input Device",
+          "DriverVersion": "10.0.26100.10068",
+          "DriverDate": "/Date(1150848000000)/",
+          "InfName": "input.inf",
+          "DriverProviderName": "Microsoft"
+        }
+      ]
+    },
+    "power": {
+      "activeScheme": "电源方案 GUID: 6fecc5ae-f350-48a5-b669-b472cb895ccf  (Performance)",
+      "deviceGuard": {
+        "VirtualizationBasedSecurityStatus": 2,
+        "SecurityServicesRunning": [
+          2,
+          3,
+          4
+        ]
+      },
+      "thermalZones": [
+        {
+          "zone": "ACPI\\ThermalZone\\THZ0_0",
+          "c": 28.1
+        },
+        {
+          "zone": "ACPI\\ThermalZone\\THRM_0",
+          "c": 33.1
+        },
+        {
+          "zone": "ACPI\\ThermalZone\\TZ01_0",
+          "c": 20.1
+        }
+      ]
+    },
+    "gpuEnginesAtCollect": [
+      {
+        "pid": 13112,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "3d",
+        "pct": 0.01
+      },
+      {
+        "pid": 17668,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "3d",
+        "pct": 1.14
+      },
+      {
+        "pid": 17668,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "copy",
+        "pct": 0.03
+      },
+      {
+        "pid": 2368,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "3d",
+        "pct": 0.94
+      },
+      {
+        "pid": 4,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "copy",
+        "pct": 0.09
+      },
+      {
+        "pid": 51804,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "3d",
+        "pct": 3.21
+      },
+      {
+        "pid": 51804,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "copy",
+        "pct": 0.02
+      },
+      {
+        "pid": 64948,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "copy",
+        "pct": 5.75
+      },
+      {
+        "pid": 64948,
+        "adapter": "0x00000000_0x000116f5_phys_0",
+        "engtype": "compute",
+        "pct": 78.84
+      }
+    ],
+    "tools": {
+      "cmake": "<home>\\miniconda3\\Scripts\\cmake.exe",
+      "ninja": "<home>\\miniconda3\\Scripts\\ninja.exe",
+      "node": "C:\\Program Files\\nodejs\\node.exe",
+      "python": "<home>\\miniconda3\\python.exe",
+      "py": null,
+      "dotnet": null,
+      "git": "C:\\Program Files\\Git\\ucrt64\\bin\\git.exe",
+      "cl": null,
+      "hipcc": "<home>\\miniconda3\\Scripts\\hipcc.exe",
+      "clang": null,
+      "pwsh": "<home>\\AppData\\Local\\Microsoft\\WindowsApps\\pwsh.exe",
+      "powershell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "onnxruntime": null,
+      "wpr": "C:\\Windows\\system32\\wpr.exe",
+      "wpa": null,
+      "xperf": null,
+      "tracelog": null
+    },
+    "pwsh7": "7.7.1"
+  },
+  "toolchain": {
+    "python": "3.13.13 | packaged by Anaconda, Inc. | (main, Apr 14 2026, 06:12:50) [MSC v.1942 64 bit (AMD64)]",
+    "python_exe": "<home>\\miniconda3\\python.exe",
+    "cmake": "cmake version 4.4.4",
+    "ninja": "1.13.2.git.kitware.jobserver-pipe-1",
+    "node": "v24.16.0",
+    "dotnet": null,
+    "git": "git version 2.56.1.windows.2",
+    "msvc_versions": [
+      "14.44.35207"
+    ],
+    "vcvars64": true,
+    "cpu_isa": {
+      "Sse2": true,
+      "Avx": true,
+      "Avx2": true,
+      "Fma": true,
+      "Avx512F": true,
+      "Avx512Bw": "n/a",
+      "Avx512Dq": "n/a",
+      "Avx512Vnni": "n/a",
+      "AvxVnni": true,
+      "Avx10v1": false,
+      "Avx512Bf16": "n/a",
+      "AvxVnniInt8": false,
+      "Bmi1": true,
+      "Bmi2": true,
+      "Lzcnt": true,
+      "Popcnt": true,
+      "Aes": true,
+      "F16c": "n/a",
+      "Vaes": "n/a",
+      "Vpclmulqdq": "n/a"
+    },
+    "python_packages": [
+      "numpy==2.1.0",
+      "onnxruntime==1.27.0",
+      "protobuf==7.35.1",
+      "torch==2.12.0+rocm7.14.0"
+    ]
+  },
+  "sdk": {
+    "bin/amdhip64_7.dll": {
+      "bytes": 17362896,
+      "sha256": "e188dd102f97b850abdb3dafe3ef1d69d1ed1151a0c252bc1769f03ff1ceb773",
+      "version": "10.0.3686.0"
+    },
+    "bin/rocm_kpack.dll": {
+      "bytes": 193488,
+      "sha256": "d4d60c4f11f4a0fac1d7e2ad3c5835fc09f9afa5684b4dc82ca48a30d505984f",
+      "version": null
+    },
+    "bin/amd_comgr.dll": {
+      "bytes": 127259600,
+      "sha256": "290b0f58e3077ea694f2d16b898e4466372837391bacf5618787e1fe9e06050a",
+      "version": "3.5.0.0"
+    },
+    "bin/rocblas.dll": {
+      "bytes": 21097424,
+      "sha256": "7b3a7f920c0eac45ec79f8805a128da5b2e8f7ac9856cdd059ee4304f244e002",
+      "version": "5.8.0.0"
+    },
+    "bin/hipblas.dll": {
+      "bytes": 820176,
+      "sha256": "9a49cf5ce21c5be11d378546bec01a34fdf23049516703f75ae120276988f06b",
+      "version": "3.8.0.0"
+    },
+    "bin/libhipblaslt.dll": {
+      "bytes": 2653136,
+      "sha256": "82f5dddce7147af924ec468bce50a0e4ce79793c72a0fc21b77ed76df8334df8",
+      "version": "1.5.0.0"
+    },
+    "bin/rocsolver.dll": {
+      "bytes": 29413840,
+      "sha256": "63ee2cf070ffc50e190211d1104e897ee94dd9302366f7d90ccafb9e149858d9",
+      "version": "3.38.0.0"
+    },
+    "lib/llvm/bin/clang.exe": {
+      "bytes": 114936784,
+      "sha256": "3cb2bc44eb3856f22de45b297fbd55638ebedb62b83336403f89a4e81128db8b",
+      "version": "24.0.0.0"
+    },
+    "lib/llvm/bin/lld.exe": {
+      "bytes": 83956176,
+      "sha256": "36b74f2681bab12098b4cd3da18f1a273175948906f8b233887118c9cad16706",
+      "version": "24.0.0.0"
+    },
+    "lib/llvm/amdgcn/bitcode/oclc_abi_version_400.bc": {
+      "bytes": 3096,
+      "sha256": "32d38bc5abddcd6b196cddd58fd3cc3caa6068872abbded6fd733a65137dce71",
+      "version": null
+    },
+    "rocblas/library": {
+      "top": [],
+      "all": []
+    },
+    "bin/.hipVersion": "# Auto-generated by cmake\nHIP_PACKAGING_VERSION_PATCH=26434-2a0e6e6771\nCPACK_DEBIAN_PACKAGE_RELEASE=local\nCPACK_RPM_PACKAGE_RELEASE=local\nHIP_VERSION_MAJOR=7\nHIP_VERSION_MINOR=17\nHIP_VERSION_PATCH=264",
+    ".info/version": "10.2.0",
+    "hipconfig --version": "7.17.26434-2a0e6e6771"
+  },
+  "system_runtime": {
+    "System32/amdhip64_7.dll": {
+      "bytes": 18120208,
+      "sha256": "80adba60ca14464e8e4e336ba60a315a175ef516b9e08b41f0dabbc483991165",
+      "version": "10.0.3661.0"
+    },
+    "System32/amd_comgr_3.dll": {
+      "bytes": 115282448,
+      "sha256": "51f36f934b91fe80ab984229f16b00cfc9f7cdef9a852e38dd94684cbc38e979",
+      "version": null
+    },
+    "System32/libomp140.x86_64.dll": {
+      "bytes": 634936,
+      "sha256": "9ab1cb787e52b2a36133899c01c1db1f876067d1471cd224ead85f40a8152b99",
+      "version": "5.0.2014.926"
+    },
+    "System32/amdxc64.dll": {
+      "bytes": 142736,
+      "sha256": "2c0a1f49e9edcadeea081c2a63a8108333cdc02beff4169a78ceda16964ad604",
+      "version": null
+    },
+    "System32/atidxx64.dll": {
+      "bytes": 129944,
+      "sha256": "386cd60caebdeda57ded57bec4dcfcdb8be9789f4f63d0aee88ce25281dbcd55",
+      "version": "9.17.11.85"
+    },
+    "System32/xrt_coreutil.dll": {
+      "bytes": 2010984,
+      "sha256": "04a26d37c6e0c713491ad0bfae74ce74ea94c74136d2aa056333616dac6c3a44",
+      "version": "32.0.20102.3931"
+    }
+  },
+  "npu_software": {
+    "knownPaths": {
+      "C:\\Program Files\\RyzenAI": true,
+      "C:\\Program Files\\AMD\\RyzenAI": false,
+      "C:\\Program Files\\AMD\\AI": false,
+      "C:\\Program Files\\Xilinx": false,
+      "C:\\Program Files\\AMDPackageManagement": false,
+      "C:\\Program Files\\ONNX Runtime": false,
+      "C:\\ProgramData\\AMD\\RyzenAI": false
+    },
+    "binaries": [
+      "C:\\Program Files\\RyzenAI\\1.7.1\\deployment\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\RyzenAI\\1.7.1\\onnxruntime\\bin\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\RyzenAI\\1.7.1\\xrt\\xrt_coreutil.dll",
+      "C:\\Program Files\\WindowsApps\\B9ECED6F.Glidex_4.4.3.0_x64__qmba6cd70vzyy\\ModuleDll\\GlideXModule\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\B9ECED6F.StoryCube_1.1.60.0_x64__qmba6cd70vzyy\\ExternalModules\\IntelligentService\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\MicrosoftCorporationII.WinML.AMD.NPU.EP.1.8_2.1000.81.0_x64__8wekyb3d8bbwe\\ExecutionProvider\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\WindowsWorkload.EP.AMD.VitisAI.1.8_1.8.58.0_x64__8wekyb3d8bbwe\\ExecutionProvider\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\WindowsWorkload.EP.AMD.VitisAI.Framework.1.8_1.8.80.0_x64__8wekyb3d8bbwe\\ExecutionProvider\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\WindowsWorkload.OnnxRuntime.Stx.10.5_1.2602.1451.0_x64__8wekyb3d8bbwe\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\WindowsWorkload.PSOnnxRuntime.Stx.3.5_1.2508.888.0_x64__8wekyb3d8bbwe\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\WindowsWorkload.PSOnnxRuntime.Stx.4.3_1.2604.498.0_x64__8wekyb3d8bbwe\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\WindowsWorkload.PSOnnxRuntime.Stx.5.0_1.2605.851.0_x64__8wekyb3d8bbwe\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\WindowsWorkload.PSOnnxRuntime.Stx.5.2_1.2607.837.0_x64__8wekyb3d8bbwe\\onnxruntime_providers_vitisai.dll",
+      "C:\\Program Files\\WindowsApps\\WindowsWorkload.TextRecognition.Stx.1_1.2508.888.0_x64__8wekyb3d8bbwe\\onnxruntime_providers_vitisai.dll",
+      "C:\\Windows\\System32\\xrt_coreutil.dll"
+    ],
+    "env": {
+      "XLNX_VART_FIRMWARE": null,
+      "VDI_L0_ENABLE": null,
+      "RYZEN_AI_INSTALL_PATH": null,
+      "XRT_PATH": null
+    },
+    "ryzenAI": {
+      "1.7.1": {
+        "wheels": [
+          "aianalyzer-1.7.1-py3-none-any.whl",
+          "amd_quark-0.11rc1-py3-none-any.whl",
+          "onnxruntime_genai_directml_ryzenai-0.11.2-cp312-cp312-win_amd64.whl",
+          "onnxruntime_providers_ryzenai-0.11.1-py3-none-win_amd64.whl",
+          "onnxruntime_vitisai-1.23.3-cp312-cp312-win_amd64.whl",
+          "ryzen_ai_lt-1.7.1-py3-none-any.whl",
+          "vaie_cpplus-1.7.1-py3-none-win_amd64.whl",
+          "vaie_overlay-1.7.1-py3-none-win_amd64.whl",
+          "vaitrace-1.7.1-py3-none-any.whl",
+          "voe-1.7.1-py3-none-win_amd64.whl",
+          "waic-1.7.1-py3-none-any.whl"
+        ],
+        "xrt_dll": {
+          "bytes": 2672720,
+          "sha256": "c89c31fe9fb61761533e3824f7f8806f3d3218b9adee22805876a79b104d74fa",
+          "version": null
+        },
+        "vitisai_ep_dll": {
+          "bytes": 435280,
+          "sha256": "53a75bfd8dc37dc04adb2a7b941f8f50c742559302d1d5218e43ceeedb67ec51",
+          "version": null
+        },
+        "quicktest": true
+      }
+    }
+  },
+  "git": {
+    "repo": {
+      "head": "f41062bdc6837c28c1f9ba9c35d43589f1a80b2b",
+      "branch": "perf/m02-ryzen-heterogeneous",
+      "dirty_numstat_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "dirty_files": 0
+    },
+    "engine": {
+      "head": "de250a94fbeb31711891e702b12963002bf676a7",
+      "branch": "HEAD",
+      "dirty_numstat_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "dirty_files": 0
+    },
+    "worktrees": [
+      "<home>/Desktop/MiniCPM-o-Ryzen      551ac02 [m01-windows-hip]",
+      "<home>/Desktop/m01-desktop-first    db35d35 [desktop/first-conversation]",
+      "<home>/Desktop/m02-perf             f41062b [perf/m02-ryzen-heterogeneous]",
+      "<home>/Desktop/MiniCPM-o-Ryzen-perf 5125b2b [perf/e000-windows]"
+    ]
+  },
+  "models": {
+    "weights_revision": {
+      "modelscope": "https://modelscope.cn/models/openbmb/MiniCPM-o-5_5-gguf/resolve/c60323f8aedbf105ccee85a596b975ecf7e0cba0",
+      "huggingface": "https://huggingface.co/openbmb/MiniCPM-o-5_5-gguf/resolve/409762fc4236f3ed9b1e32bbcd68522a6ca4817f"
+    },
+    "desktop": "v0.2.75",
+    "engine": "de250a94fbeb31711891e702b12963002bf676a7",
+    "files": [
+      {
+        "path": "tts/MiniCPM-o-5_5-projector-F16.gguf",
+        "expected_sha256": "3e60e7ecb957016c24c502f23358af95127116e6010445439ef063176f7353fd",
+        "expected_bytes": 4331808,
+        "exists": true,
+        "bytes": 4331808,
+        "sha256": "3e60e7ecb957016c24c502f23358af95127116e6010445439ef063176f7353fd",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "token2wav-gguf/flow_extra.gguf",
+        "expected_sha256": "df73ff4e43f7b1f96b8ffcf546c5d0fc49fa177c3d9f6d5c4b9acfe9e61c4905",
+        "expected_bytes": 13663232,
+        "exists": true,
+        "bytes": 13663232,
+        "sha256": "df73ff4e43f7b1f96b8ffcf546c5d0fc49fa177c3d9f6d5c4b9acfe9e61c4905",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "token2wav-gguf/causal_hift.gguf",
+        "expected_sha256": "9bbba4ea8d102c6c31d20d889c054c3845eb99c5180959acd8b5f234a8415a73",
+        "expected_bytes": 83079104,
+        "exists": true,
+        "bytes": 83079104,
+        "sha256": "9bbba4ea8d102c6c31d20d889c054c3845eb99c5180959acd8b5f234a8415a73",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "token2wav-gguf/encoder.gguf",
+        "expected_sha256": "b8184d7a78d5bc40ae88aee946fdec898f4dd07f10fc966258dc951dc5db93b8",
+        "expected_bytes": 151338848,
+        "exists": true,
+        "bytes": 151338848,
+        "sha256": "b8184d7a78d5bc40ae88aee946fdec898f4dd07f10fc966258dc951dc5db93b8",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "token2wav-gguf/prompt_cache.gguf",
+        "expected_sha256": "419aeed1da6d65e37453b93e3f71637176ac3fc04900f59151b8dd0aa6ed3486",
+        "expected_bytes": 211612928,
+        "exists": true,
+        "bytes": 211612928,
+        "sha256": "419aeed1da6d65e37453b93e3f71637176ac3fc04900f59151b8dd0aa6ed3486",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "token2wav-gguf/flow_matching.gguf",
+        "expected_sha256": "f8d710a1bd986f2a4e8e826df42580f10b7f700150a653c4f6534d0bb8b00ad7",
+        "expected_bytes": 458250144,
+        "exists": true,
+        "bytes": 458250144,
+        "sha256": "f8d710a1bd986f2a4e8e826df42580f10b7f700150a653c4f6534d0bb8b00ad7",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "audio/MiniCPM-o-5_5-audio-F16.gguf",
+        "expected_sha256": "b7e0f0c105a0acfd4da33c858c50e69a2bb57f68f81d8fdf89f26cd386f45cef",
+        "expected_bytes": 630791392,
+        "exists": true,
+        "bytes": 630791392,
+        "sha256": "b7e0f0c105a0acfd4da33c858c50e69a2bb57f68f81d8fdf89f26cd386f45cef",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "tts/MiniCPM-o-5_5-tts-F16.gguf",
+        "expected_sha256": "124ecc2d496e5cd44a694bb47db9fbc2247d73be987e77ce979591f9be03f521",
+        "expected_bytes": 837197888,
+        "exists": true,
+        "bytes": 837197888,
+        "sha256": "124ecc2d496e5cd44a694bb47db9fbc2247d73be987e77ce979591f9be03f521",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "vision/MiniCPM-o-5_5-vision-F16.gguf",
+        "expected_sha256": "f7db92342114362372ad502159ff1ed2f457c04d2de0145a48ad57bfed8c7d6b",
+        "expected_bytes": 1106898496,
+        "exists": true,
+        "bytes": 1106898496,
+        "sha256": "f7db92342114362372ad502159ff1ed2f457c04d2de0145a48ad57bfed8c7d6b",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      },
+      {
+        "path": "MiniCPM-o-5_5-Q4_K_M.gguf",
+        "expected_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+        "expected_bytes": 21166323776,
+        "exists": true,
+        "bytes": 21166323776,
+        "sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+        "hash_source": "cache",
+        "size_matches": true,
+        "sha256_matches": true
+      }
+    ]
+  },
+  "live_engines": [
+    {
+      "pid": 59620,
+      "ppid": 18536,
+      "exe": "<home>\\Desktop\\m01-desktop-first\\.local\\perf\\e000\\rt\\R1-675b7234f250\\llama-omni-server.exe",
+      "threads": 44,
+      "command": "<home>\\Desktop\\m01-desktop-first\\.local\\perf\\e000\\rt\\R1-675b7234f250\\llama-omni-server.exe -m <home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\models\\MiniCPM-o-5_5-Q4_K_M.gguf -ngl 99 -c 16384 -b 2048 -ub 512 --host 127.0.0.1 --port 19095",
+      "exe_sha256": "675b7234f250d2572ea9c2016c87b2aefd87bfe5b4d5a61ffc15d434b9c65178",
+      "memory": {
+        "ws_mb": 20769,
+        "private_mb": 28177
+      },
+      "modules": [
+        {
+          "name": "amd_comgr.dll",
+          "path": "<home>\\Desktop\\m01-desktop-first\\.local\\perf\\e000\\rt\\R1-675b7234f250\\amd_comgr.dll",
+          "bytes": 127259600,
+          "sha256": "290b0f58e3077ea694f2d16b898e4466372837391bacf5618787e1fe9e06050a",
+          "version": "3.5.0.0"
+        },
+        {
+          "name": "amdhip64_7.dll",
+          "path": "<home>\\Desktop\\m01-desktop-first\\.local\\perf\\e000\\rt\\R1-675b7234f250\\amdhip64_7.dll",
+          "bytes": 17362896,
+          "sha256": "e188dd102f97b850abdb3dafe3ef1d69d1ed1151a0c252bc1769f03ff1ceb773",
+          "version": "10.0.3686.0"
+        },
+        {
+          "name": "hipblas.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\hipblas.dll",
+          "bytes": 820176,
+          "sha256": "9a49cf5ce21c5be11d378546bec01a34fdf23049516703f75ae120276988f06b",
+          "version": "3.8.0.0"
+        },
+        {
+          "name": "libhipblaslt.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\libhipblaslt.dll",
+          "bytes": 2653136,
+          "sha256": "82f5dddce7147af924ec468bce50a0e4ce79793c72a0fc21b77ed76df8334df8",
+          "version": "1.5.0.0"
+        },
+        {
+          "name": "libomp140.x86_64.dll",
+          "path": "C:\\Windows\\SYSTEM32\\libomp140.x86_64.dll",
+          "bytes": 634936,
+          "sha256": "9ab1cb787e52b2a36133899c01c1db1f876067d1471cd224ead85f40a8152b99",
+          "version": "5.0.2014.926"
+        },
+        {
+          "name": "libtensilelite-host.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\libtensilelite-host.dll",
+          "bytes": 4195280,
+          "sha256": "6404a38b4db5b10b9a3059d90637c2cf3e3416c78608116e1d0af39ff741f711",
+          "version": null
+        },
+        {
+          "name": "llama-omni-server.exe",
+          "path": "<home>\\Desktop\\m01-desktop-first\\.local\\perf\\e000\\rt\\R1-675b7234f250\\llama-omni-server.exe",
+          "bytes": 75784704,
+          "sha256": "675b7234f250d2572ea9c2016c87b2aefd87bfe5b4d5a61ffc15d434b9c65178",
+          "version": null
+        },
+        {
+          "name": "rocblas.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\rocblas.dll",
+          "bytes": 21097424,
+          "sha256": "7b3a7f920c0eac45ec79f8805a128da5b2e8f7ac9856cdd059ee4304f244e002",
+          "version": "5.8.0.0"
+        },
+        {
+          "name": "rocm_kpack.dll",
+          "path": "<home>\\Desktop\\m01-desktop-first\\.local\\perf\\e000\\rt\\R1-675b7234f250\\rocm_kpack.dll",
+          "bytes": 193488,
+          "sha256": "d4d60c4f11f4a0fac1d7e2ad3c5835fc09f9afa5684b4dc82ca48a30d505984f",
+          "version": null
+        },
+        {
+          "name": "rocsolver.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\rocsolver.dll",
+          "bytes": 29413840,
+          "sha256": "63ee2cf070ffc50e190211d1104e897ee94dd9302366f7d90ccafb9e149858d9",
+          "version": "3.38.0.0"
+        }
+      ]
+    },
+    {
+      "pid": 64948,
+      "ppid": 4560,
+      "exe": "<home>\\Desktop\\m02-perf\\.local\\perf\\e000\\rt\\R1-675b7234f250\\llama-omni-server.exe",
+      "threads": 54,
+      "command": "<home>\\Desktop\\m02-perf\\.local\\perf\\e000\\rt\\R1-675b7234f250\\llama-omni-server.exe -m <home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\models\\MiniCPM-o-5_5-Q4_K_M.gguf -ngl 99 -c 16384 -b 2048 -ub 512 --host 127.0.0.1 --port 19295",
+      "exe_sha256": "675b7234f250d2572ea9c2016c87b2aefd87bfe5b4d5a61ffc15d434b9c65178",
+      "memory": {
+        "ws_mb": 47220,
+        "private_mb": 27704
+      },
+      "modules": [
+        {
+          "name": "amd_comgr.dll",
+          "path": "<home>\\Desktop\\m02-perf\\.local\\perf\\e000\\rt\\R1-675b7234f250\\amd_comgr.dll",
+          "bytes": 127259600,
+          "sha256": "290b0f58e3077ea694f2d16b898e4466372837391bacf5618787e1fe9e06050a",
+          "version": "3.5.0.0"
+        },
+        {
+          "name": "amdhip64_7.dll",
+          "path": "<home>\\Desktop\\m02-perf\\.local\\perf\\e000\\rt\\R1-675b7234f250\\amdhip64_7.dll",
+          "bytes": 17362896,
+          "sha256": "e188dd102f97b850abdb3dafe3ef1d69d1ed1151a0c252bc1769f03ff1ceb773",
+          "version": "10.0.3686.0"
+        },
+        {
+          "name": "hipblas.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\hipblas.dll",
+          "bytes": 820176,
+          "sha256": "9a49cf5ce21c5be11d378546bec01a34fdf23049516703f75ae120276988f06b",
+          "version": "3.8.0.0"
+        },
+        {
+          "name": "libhipblaslt.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\libhipblaslt.dll",
+          "bytes": 2653136,
+          "sha256": "82f5dddce7147af924ec468bce50a0e4ce79793c72a0fc21b77ed76df8334df8",
+          "version": "1.5.0.0"
+        },
+        {
+          "name": "libomp140.x86_64.dll",
+          "path": "C:\\Windows\\SYSTEM32\\libomp140.x86_64.dll",
+          "bytes": 634936,
+          "sha256": "9ab1cb787e52b2a36133899c01c1db1f876067d1471cd224ead85f40a8152b99",
+          "version": "5.0.2014.926"
+        },
+        {
+          "name": "libtensilelite-host.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\libtensilelite-host.dll",
+          "bytes": 4195280,
+          "sha256": "6404a38b4db5b10b9a3059d90637c2cf3e3416c78608116e1d0af39ff741f711",
+          "version": null
+        },
+        {
+          "name": "llama-omni-server.exe",
+          "path": "<home>\\Desktop\\m02-perf\\.local\\perf\\e000\\rt\\R1-675b7234f250\\llama-omni-server.exe",
+          "bytes": 75784704,
+          "sha256": "675b7234f250d2572ea9c2016c87b2aefd87bfe5b4d5a61ffc15d434b9c65178",
+          "version": null
+        },
+        {
+          "name": "rocblas.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\rocblas.dll",
+          "bytes": 21097424,
+          "sha256": "7b3a7f920c0eac45ec79f8805a128da5b2e8f7ac9856cdd059ee4304f244e002",
+          "version": "5.8.0.0"
+        },
+        {
+          "name": "rocm_kpack.dll",
+          "path": "<home>\\Desktop\\m02-perf\\.local\\perf\\e000\\rt\\R1-675b7234f250\\rocm_kpack.dll",
+          "bytes": 193488,
+          "sha256": "d4d60c4f11f4a0fac1d7e2ad3c5835fc09f9afa5684b4dc82ca48a30d505984f",
+          "version": null
+        },
+        {
+          "name": "rocsolver.dll",
+          "path": "<home>\\Desktop\\MiniCPM-o-Ryzen\\.local\\toolchain\\rocm\\bin\\rocsolver.dll",
+          "bytes": 29413840,
+          "sha256": "63ee2cf070ffc50e190211d1104e897ee94dd9302366f7d90ccafb9e149858d9",
+          "version": "3.38.0.0"
+        }
+      ]
+    }
+  ],
+  "live_engine_count_at_collect": 2
+}

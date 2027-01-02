@@ -1,0 +1,48 @@
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+index 81f99f6..ed4c64a 100644
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -1091,16 +1091,39 @@ static omni_context * create_session_octx(common_params & params, const ParsedSe
+         return shared_octx;
+     }
+ 
++    // M02 Phase 8 (fast mode switch): when only fc_mode differs the loaded weights do not need to
++    // change. Keep the shared model set alive across the rebuild and build the new session context
++    // from it (omni_init_from_models) instead of reloading 19.7 GiB. Every per-session object
++    // (llama_context and its KV, samplers, FC state machine, pipelines, encoder exec contexts) is
++    // still created fresh by omni_init_impl, so nothing of the old session survives.
++    std::shared_ptr<omni_models> keep_models;
++    const bool fast_switch = shared_octx != nullptr && shared_octx->media_type == media_type
++        && shared_octx->duplex_mode == duplex_mode && shared_octx->use_tts == use_tts
++        && shared_octx->fc_mode != fc_mode && shared_octx->shared_models != nullptr;
++
+     if (shared_octx) {
++        if (fast_switch) {
++            keep_models = shared_octx->shared_models;
++        }
+         omni_free(shared_octx);
+         shared_octx = nullptr;
+     }
+ 
+-    omni_context * octx = omni_init(&p, media_type, use_tts, p.tts_bin_dir, /*tts_gpu_layers*/99,
+-                                     /*token2wav_device*/"gpu:0", duplex_mode,
+-                                     model, ctx, output_dir,
+-                                     /*version_request*/ omni::OmniVersion::Auto,
++    omni_context * octx;
++    if (fast_switch) {
++        const auto t_switch = std::chrono::steady_clock::now();
++        octx = omni_init_from_models(keep_models, &p, media_type, use_tts, p.tts_bin_dir,
++                                     /*tts_gpu_layers*/99, /*token2wav_device*/"gpu:0", duplex_mode, output_dir,
+                                      /*fc_mode*/ fc_mode);
++        LOG_INF("create_session_octx: fast fc_mode switch (weights kept), %.1f s\n",
++                std::chrono::duration<double>(std::chrono::steady_clock::now() - t_switch).count());
++    } else {
++        octx = omni_init(&p, media_type, use_tts, p.tts_bin_dir, /*tts_gpu_layers*/99,
++                         /*token2wav_device*/"gpu:0", duplex_mode,
++                         model, ctx, output_dir,
++                         /*version_request*/ omni::OmniVersion::Auto,
++                         /*fc_mode*/ fc_mode);
++    }
+     if (!octx) {
+         LOG_ERR("create_session_octx: omni_init failed\n");
+         return nullptr;

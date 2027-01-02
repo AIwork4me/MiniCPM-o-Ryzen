@@ -1,0 +1,177 @@
+{
+ "openvino": "2026.5.1-23908-ab249a03430-releases/2026/5.1",
+ "python": "3.12.16",
+ "available_devices": [
+  "CPU",
+  "GPU"
+ ],
+ "cpu_supported_properties": [
+  "SUPPORTED_PROPERTIES",
+  "AVAILABLE_DEVICES",
+  "RANGE_FOR_ASYNC_INFER_REQUESTS",
+  "RANGE_FOR_STREAMS",
+  "EXECUTION_DEVICES",
+  "FULL_DEVICE_NAME",
+  "OPTIMIZATION_CAPABILITIES",
+  "DEVICE_TYPE",
+  "DEVICE_ARCHITECTURE",
+  "COMPATIBILITY_CHECK",
+  "NUM_STREAMS",
+  "INFERENCE_NUM_THREADS",
+  "PERF_COUNT",
+  "INFERENCE_PRECISION_HINT",
+  "PERFORMANCE_HINT",
+  "EXECUTION_MODE_HINT",
+  "PERFORMANCE_HINT_NUM_REQUESTS",
+  "ENABLE_CPU_PINNING",
+  "ENABLE_CPU_RESERVATION",
+  "SCHEDULING_CORE_TYPE",
+  "MODEL_DISTRIBUTION_POLICY",
+  "ENABLE_HYPER_THREADING",
+  "DEVICE_ID",
+  "CPU_DENORMALS_OPTIMIZATION",
+  "LOG_LEVEL",
+  "CPU_SPARSE_WEIGHTS_DECOMPRESSION_RATE",
+  "ENABLE_TENSOR_PARALLEL",
+  "TBB_PARTITIONER",
+  "DYNAMIC_QUANTIZATION_GROUP_SIZE",
+  "KV_CACHE_PRECISION",
+  "KEY_CACHE_PRECISION",
+  "VALUE_CACHE_PRECISION",
+  "KEY_CACHE_GROUP_SIZE",
+  "VALUE_CACHE_GROUP_SIZE",
+  "ENABLE_WEIGHTLESS",
+  "WEIGHTS_PATH"
+ ],
+ "cpu_properties": {
+  "FULL_DEVICE_NAME": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          ",
+  "DEVICE_ARCHITECTURE": "intel64",
+  "DEVICE_TYPE": "Type.INTEGRATED",
+  "INFERENCE_NUM_THREADS": "0",
+  "INFERENCE_PRECISION_HINT": "<Type: 'bfloat16'>",
+  "PERFORMANCE_HINT": "PerformanceMode.LATENCY",
+  "NUM_STREAMS": "1",
+  "ENABLE_CPU_PINNING": "True",
+  "ENABLE_HYPER_THREADING": "True"
+ },
+ "query_model_devices": [
+  "CPU"
+ ],
+ "query_model_ops": [
+  "Add",
+  "Constant",
+  "Convolution",
+  "Divide",
+  "Gelu",
+  "MatMul",
+  "Parameter",
+  "Power",
+  "ReduceMean",
+  "Relu",
+  "Result",
+  "Softmax",
+  "Sqrt",
+  "Subtract",
+  "Transpose"
+ ],
+ "compile_s": 0.108,
+ "execution_devices": [
+  "None"
+ ],
+ "runtime_precisions": [
+  "bf16",
+  "dynamic",
+  "f32",
+  "i32"
+ ],
+ "runtime_layer_types": [
+  "ExecutionNode",
+  "Parameter",
+  "Result"
+ ],
+ "infer_ms": {
+  "n": 20,
+  "median": 0.785,
+  "min": 0.522,
+  "p95": 2.616
+ },
+ "profiling_info": [
+  {
+   "real_ms": 0.222,
+   "node": "MatMul_28",
+   "exec_type": "brgemm_avx512_bf16",
+   "type": "FullyConnected"
+  },
+  {
+   "real_ms": 0.123,
+   "node": "ReduceMean_31",
+   "exec_type": "jit_avx512_f32",
+   "type": "ReduceMean"
+  },
+  {
+   "real_ms": 0.115,
+   "node": "MatMul_28_bf16_f32_ReduceMean_31",
+   "exec_type": "jit_uni_bf16",
+   "type": "Reorder"
+  },
+  {
+   "real_ms": 0.095,
+   "node": "Convolution_4_acb_abc_ReduceMean_9336",
+   "exec_type": "jit_uni_bf16",
+   "type": "Reorder"
+  },
+  {
+   "real_ms": 0.087,
+   "node": "Convolution_4",
+   "exec_type": "brgconv_avx512_bf16",
+   "type": "Convolution"
+  },
+  {
+   "real_ms": 0.083,
+   "node": "mel_f32_abc_bf16_acb_Convolution_4",
+   "exec_type": "jit_uni_f32",
+   "type": "Reorder"
+  },
+  {
+   "real_ms": 0.062,
+   "node": "Gelu_22",
+   "exec_type": "jit_avx512_bf16",
+   "type": "Subgraph"
+  },
+  {
+   "real_ms": 0.052,
+   "node": "Power_9339_acb_abc_ReduceMean_9340",
+   "exec_type": "jit_uni_bf16",
+   "type": "Reorder"
+  },
+  {
+   "real_ms": 0.03,
+   "node": "Power_9339",
+   "exec_type": "jit_avx512_bf16",
+   "type": "Subgraph"
+  },
+  {
+   "real_ms": 0.015,
+   "node": "ReduceMean_9336",
+   "exec_type": "jit_avx512_bf16",
+   "type": "ReduceMean"
+  },
+  {
+   "real_ms": 0.012,
+   "node": "ReduceMean_9340",
+   "exec_type": "jit_avx512_bf16",
+   "type": "ReduceMean"
+  },
+  {
+   "real_ms": 0.01,
+   "node": "Softmax_32",
+   "exec_type": "jit_avx512_f32",
+   "type": "Softmax"
+  }
+ ],
+ "profiling_total_ms": 0.911,
+ "verdict": "PASS: CPU plugin queried, compiled and ran on this AMD CPU",
+ "date": "2027-01-02",
+ "hardware": "AMD Ryzen AI Max+ 395 (Zen 5, 16C/32T), AVX-512F/BW/DQ/VNNI/BF16 exposed",
+ "note": "availability audit only; the tiny graph's timing is a smoke value (an engine build was running on the CPU at the time); C00-C06 need the real APM graph on an idle machine"
+}

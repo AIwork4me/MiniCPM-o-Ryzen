@@ -1,0 +1,49 @@
+{
+ "run": "1798845497567172600-T01b-002-agent",
+ "date": "2027-01-02",
+ "verdict": "INVALID for timing",
+ "source": "ZCode.exe (the agent's own desktop UI) 3D 9% and dwm.exe 3D 6.7-8.5% on the engine's adapter 0x000116f5, 4 samples >= 5%, peak 15.7% at t=288 s; the OLED screensaver (pid 70636) was still at 7.3% in the before snapshot while exiting",
+ "foreign_processes": [
+  {
+   "pid": "4",
+   "name": "System",
+   "engines": [
+    "copy"
+   ],
+   "max_pct": 16.3
+  },
+  {
+   "pid": "51804",
+   "name": "ZCode.exe",
+   "engines": [
+    "3d"
+   ],
+   "max_pct": 9.0
+  },
+  {
+   "pid": "2368",
+   "name": "dwm.exe",
+   "engines": [
+    "3d"
+   ],
+   "max_pct": 8.5
+  },
+  {
+   "pid": "17668",
+   "name": "msedgewebview2.exe",
+   "engines": [
+    "3d"
+   ],
+   "max_pct": 1.9
+  }
+ ],
+ "hot_snapshots": [
+  {
+   "pid": "70636",
+   "engtype": "3d",
+   "pct": 7.33,
+   "phase": "before"
+  }
+ ],
+ "handling": "the agent keeps its output low during timing runs; the run is excluded from every comparison and will be repeated"
+}

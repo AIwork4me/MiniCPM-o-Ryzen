@@ -1,0 +1,428 @@
+diff --git a/tools/omni/CMakeLists.txt b/tools/omni/CMakeLists.txt
+index fbd62b4..9032313 100644
+--- a/tools/omni/CMakeLists.txt
++++ b/tools/omni/CMakeLists.txt
+@@ -99,6 +99,7 @@ add_library(omni
+             audition.cpp
+             audition.h
+             vision.cpp
++            vision_ort.cpp
+             vision.h
+             omni-impl.h
+             token2wav/token2wav-impl.cpp
+@@ -156,6 +157,20 @@ if(ENABLE_TRT_VOCODER)
+     target_compile_definitions(omni PRIVATE ENABLE_TRT_VOCODER)
+ endif()
+ target_include_directories(omni PUBLIC  .)
++
++# ---- M02: ONNX Runtime vision tower (OMNI_VISION_ORT_MODEL at runtime) ----
++option(ENABLE_ORT_VISION "Run the vision tower through ONNX Runtime inside the engine (M02)" OFF)
++if(ENABLE_ORT_VISION)
++    if(NOT ORT_ROOT AND DEFINED ENV{ORT_ROOT})
++        set(ORT_ROOT "$ENV{ORT_ROOT}")
++    endif()
++    if(NOT EXISTS "${ORT_ROOT}/lib/onnxruntime.lib" OR NOT EXISTS "${ORT_ROOT}/include/onnxruntime/core/session/onnxruntime_c_api.h")
++        message(FATAL_ERROR "ENABLE_ORT_VISION needs ORT_ROOT with lib/onnxruntime.lib and include/onnxruntime/core/session (Ryzen AI ships one)")
++    endif()
++    target_compile_definitions(omni PRIVATE ENABLE_ORT_VISION)
++    target_include_directories(omni PRIVATE "${ORT_ROOT}/include/onnxruntime/core/session")
++    target_link_libraries(omni PRIVATE "${ORT_ROOT}/lib/onnxruntime.lib")
++endif()
+ target_include_directories(omni PRIVATE ../..)
+ target_include_directories(omni PRIVATE ../../vendor)
+ target_include_directories(omni PRIVATE ../mtmd)
+diff --git a/tools/omni/vision.cpp b/tools/omni/vision.cpp
+index 8cd51f7..357f44f 100644
+--- a/tools/omni/vision.cpp
++++ b/tools/omni/vision.cpp
+@@ -2,6 +2,7 @@
+ #include "vision.h"
+ #include "vision-attention.h"
+ #include "vision-window.h"
++#include "vision_ort.h"
+ 
+ // Preloaded CoreML encoder handle; defined here so both omni_init and vision_init see it.
+ void * g_preloaded_encoder = nullptr;
+@@ -342,6 +343,10 @@ struct vision_ctx {
+ 
+     // TensorRT engine path
+     std::string trt_engine_path;
++    // M02: ONNX Runtime vision tower (OMNI_VISION_ORT_MODEL); replaces the packed ggml graph when set.
++    vision_ort_state * ort = nullptr;
++    bool ort_checked = false;
++    bool ort_failed = false;
+ 
+     ggml_backend_sched_ptr sched;
+ 
+@@ -2835,6 +2840,7 @@ void vision_free(vision_ctx * ctx) {
+     if (ctx == nullptr) {
+         return;
+     }
++    vision_ort_free(ctx->ort);
+ #if defined(ENABLE_COREML)
+     if (ctx->coreml_model) {
+         clip_coreml_closeModel(ctx->coreml_model);
+@@ -4197,6 +4203,55 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+     if (!vision_set_packed_plan_inputs(ctx, gf, plan)) {
+         return false;
+     }
++    std::vector<float> ort_out;
++    double ort_ms = 0.0;
++    bool ort_done = false;
++    if (!ctx->ort_failed) {
++        // M02: route this packed encode through the ONNX Runtime tower when one is configured; any
++        // failure disables the path for the process and the ggml graph below is used as before.
++        const int n_chunks = (int) std::max<size_t>(1, plan.chunks.size());
++        if (!ctx->ort_checked) {
++            ctx->ort_checked = true;
++            // every chunk is one tile: read its geometry from the plan itself
++            const int tokens_in = plan.chunks.at(0).tokens_in;
++            const int tokens_out = plan.chunks.at(0).tokens_out;
++            ctx->ort = vision_ort_load(ctx->model.position_embeddings, tokens_in, tokens_out);
++        }
++        if (ctx->ort) {
++            // M02: the pixels come from the preprocess output, never from a read-back of inp_raw: with the
++            // device preprocess the graph input lives in scheduler memory that does not read back as the
++            // packed strip after the compute (the V06 compare of 2027-01-02 measured cosine 0.37 against
++            // ggml on exactly that read-back; from in->pixels / the device buffer it is 0.998).
++            std::vector<float> host(raw_bytes / sizeof(float));
++            if (in->device) {
++#ifdef GGML_USE_CUDA
++                ggml_backend_cuda_vision_download(ctx->backend, host.data(), in->device_pixels, raw_bytes);
++#else
++                ctx->ort_failed = true;
++                vision_ort_free(ctx->ort);
++                LOG_WRN("%s: device pixels need a CUDA/HIP build; the ggml vision graph is used
++", __func__);
++#endif
++            } else {
++                std::memcpy(host.data(), in->pixels.data(), raw_bytes);
++            }
++            std::vector<int32_t> positions;
++            vision_make_positions(plan, positions);
++            ort_out.resize((size_t) vision_n_mmproj_embd(ctx) * plan.total_tokens_out);
++            ort_done = vision_ort_run(ctx->ort, host.data(), positions.data(), n_chunks, plan.chunks.at(0).tokens_in, ort_out.data(), ort_ms);
++            if (ort_done) {
++                static int ort_logged = 0;
++                if (ort_logged++ < 3) {
++                    LOG_INF("%s: packed encode through ONNX Runtime: chunks=%d tokens_out=%d ms=%.1f\n", __func__, n_chunks,
++                            (int) plan.total_tokens_out, ort_ms);
++                }
++            } else {
++                ctx->ort_failed = true;
++                vision_ort_free(ctx->ort);
++            }
++        }
++    }
++
+ 
+     ggml_backend_dev_t dev = ggml_backend_get_device(ctx->backend_cpu);
+     ggml_backend_reg_t reg = dev ? ggml_backend_dev_backend_reg(dev) : nullptr;
+@@ -4235,6 +4290,40 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+         return false;
+     }
+     ggml_backend_tensor_get(embeddings, out, 0, (size_t) expected * sizeof(float));
++    if (ort_done) {
++        // OMNI_VISION_ORT_COMPARE=1 keeps the ggml result and logs how far the ONNX tower is from it
++        // (per-token cosine, relative L2); otherwise the ONNX result replaces it.
++        if (vision_ort_compare()) {
++            const int dim = vision_n_mmproj_embd(ctx);
++            const int ntok = (int) (expected / dim);
++            double cos_min = 1.0, cos_sum = 0.0, num = 0.0, den = 0.0;
++            for (int t = 0; t < ntok; ++t) {
++                const float * a = ort_out.data() + (size_t) t * dim;
++                const float * b = out + (size_t) t * dim;
++                double dot = 0.0, na = 0.0, nb = 0.0, diff = 0.0;
++                for (int i = 0; i < dim; ++i) {
++                    dot += (double) a[i] * b[i];
++                    na += (double) a[i] * a[i];
++                    nb += (double) b[i] * b[i];
++                    diff += (double) (a[i] - b[i]) * (a[i] - b[i]);
++                }
++                const double c = dot / (std::sqrt(na * nb) + 1e-12);
++                cos_min = std::min(cos_min, c);
++                cos_sum += c;
++                num += diff;
++                den += nb;
++            }
++            static int cmp_logged = 0;
++            if (cmp_logged++ < 6) {
++                LOG_INF("%s: ONNX vs ggml embeddings: tokens=%d cosine_min=%.6f cosine_mean=%.6f rel_l2=%.6f ggml_absmax=%.4f\n",
++                        __func__, ntok, cos_min, cos_sum / std::max(1, ntok), std::sqrt(num / (den + 1e-12)),
++                        *std::max_element(out, out + expected, [](float x, float y) { return std::fabs(x) < std::fabs(y); }));
++            }
++        } else {
++            std::memcpy(out, ort_out.data(), (size_t) expected * sizeof(float));
++        }
++        return true;
++    }
+     return true;
+ }
+ 
+diff --git a/tools/omni/vision_ort.cpp b/tools/omni/vision_ort.cpp
+new file mode 100644
+index 0000000..db21f96
+--- /dev/null
++++ b/tools/omni/vision_ort.cpp
+@@ -0,0 +1,231 @@
++// See vision_ort.h. The ggml side is only touched for the positional table (a model tensor).
++#include "vision_ort.h"
++
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <memory>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++#include "ggml.h"
++#include "ggml-backend.h"
++#include "ggml-cpu.h"
++
++#if defined(ENABLE_ORT_VISION)
++#include <onnxruntime_cxx_api.h>
++#endif
++
++bool vision_ort_compiled() {
++#if defined(ENABLE_ORT_VISION)
++    return true;
++#else
++    return false;
++#endif
++}
++
++struct vision_ort_state {
++    bool failed = false;
++    std::string ep = "cpu";
++    int dim = 0, out_dim = 0, tokens_in = 0, tokens_out = 0;
++    std::vector<float> pos_table;     // [rows][dim]
++    std::vector<float> pixels, pos, result;
++    bool half = false;                 // the FP16 export takes float16 inputs: the engine's F32 buffers are converted
++
++    std::vector<Ort::Float16_t> pixels_h, pos_h;
++#if defined(ENABLE_ORT_VISION)
++    Ort::Env env{ORT_LOGGING_LEVEL_WARNING, "omni-vision-ort"};
++
++    Ort::SessionOptions opts;
++    std::unique_ptr<Ort::Session> session;
++    Ort::MemoryInfo mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
++#endif
++};
++
++bool vision_ort_compare() {
++    static const bool on = [] {
++        const char * e = std::getenv("OMNI_VISION_ORT_COMPARE");
++        return e && *e && *e != '0';
++    }();
++    return on;
++}
++
++static bool env_flag(const char * key, std::string & value) {
++    const char * e = std::getenv(key);
++    if (!e || !*e) {
++        return false;
++    }
++    value = e;
++    return true;
++}
++
++vision_ort_state * vision_ort_load(const ggml_tensor * position_embeddings, int tokens_in_per_chunk, int tokens_out_per_chunk) {
++    std::string model;
++    if (!env_flag("OMNI_VISION_ORT_MODEL", model)) {
++        return nullptr;
++    }
++    vision_ort_state * st = new vision_ort_state();
++    st->tokens_in = tokens_in_per_chunk;
++    st->tokens_out = tokens_out_per_chunk;
++    std::string ep;
++    if (env_flag("OMNI_VISION_ORT_EP", ep)) {
++        st->ep = ep;
++    }
++#if defined(ENABLE_ORT_VISION)
++    try {
++        const auto t0 = std::chrono::steady_clock::now();
++        st->opts.SetIntraOpNumThreads(8);
++        st->opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
++        if (st->ep == "npu") {
++            // the EP wants absolute Windows paths for its cache
++            std::filesystem::path model_path(model);
++            const std::string cache = std::filesystem::absolute(model_path.parent_path() / "ort-cache").string();
++            std::filesystem::create_directories(cache);
++            st->opts.AppendExecutionProvider("VitisAIExecutionProvider", {{"target", "X2"}, {"cache_dir", cache}, {"enable_cache_file_io_in_mem", "1"}});
++        }
++        // ORTCHAR_T is wchar_t on Windows
++        const std::wstring path = std::filesystem::absolute(std::filesystem::path(model)).wstring();
++        st->session = std::make_unique<Ort::Session>(st->env, path.c_str(), st->opts);
++        Ort::AllocatorWithDefaultOptions alloc;
++        const auto in0 = st->session->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
++        const auto in1 = st->session->GetInputTypeInfo(1).GetTensorTypeAndShapeInfo().GetShape();
++        const auto out0 = st->session->GetOutputTypeInfo(0).GetTensorTypeAndShapeInfo().GetShape();
++        // pixels [1,3,14,T*14], pos [1,T,dim], embeddings [1,tokens_out,out_dim]
++        if (in0.size() != 4 || in1.size() != 3 || out0.size() != 3 || in0[3] <= 0 || in1[1] <= 0 || in1[2] <= 0 || out0[1] <= 0 || out0[2] <= 0 ||
++            in0[3] != st->tokens_in * 14 || in1[1] != st->tokens_in || out0[1] != st->tokens_out) {
++            std::string shapes;
++            for (const auto & v : {in0, in1, out0}) {
++                shapes += "[" + std::to_string(v.size()) + "]:";
++                for (auto d : v) {
++                    shapes += " " + std::to_string(d);
++                }
++                shapes += ";";
++            }
++            throw std::runtime_error("model shape does not match this vision tower: model" + shapes +
++                                     " tower tokens_in=" + std::to_string(st->tokens_in) + " tokens_out=" + std::to_string(st->tokens_out));
++        }
++        st->dim = (int) in1[2];
++        st->out_dim = (int) out0[2];
++        if (!position_embeddings || position_embeddings->ne[0] != st->dim) {
++            throw std::runtime_error("positional table dimension differs from the ONNX model");
++        }
++        const int64_t rows = position_embeddings->ne[1];
++        st->pos_table.resize((size_t) rows * st->dim);
++        const size_t nbytes = ggml_nbytes(position_embeddings);
++        std::vector<uint8_t> raw(nbytes);
++        ggml_backend_tensor_get(position_embeddings, raw.data(), 0, nbytes);
++        if (position_embeddings->type == GGML_TYPE_F32) {
++            std::memcpy(st->pos_table.data(), raw.data(), nbytes);
++        } else if (position_embeddings->type == GGML_TYPE_F16) {
++            const ggml_fp16_t * src = (const ggml_fp16_t *) raw.data();
++            for (int64_t i = 0; i < rows; ++i) {
++                ggml_fp16_to_fp32_row(src + i * st->dim, st->pos_table.data() + i * st->dim, st->dim);
++            }
++        } else {
++            throw std::runtime_error("positional table must be F32 or F16");
++        }
++        st->pixels.resize((size_t) 3 * 14 * st->tokens_in * 14);
++        st->pos.resize((size_t) st->tokens_in * st->dim);
++        st->result.resize((size_t) st->tokens_out * st->out_dim);
++        st->half = st->session->GetInputTypeInfo(0).GetTensorTypeAndShapeInfo().GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16;
++        if (st->half) {
++            st->pixels_h.resize(st->pixels.size());
++            st->pos_h.resize(st->pos.size());
++        }
++        std::fprintf(stderr, "[prof] encoder ORT: loaded %s (%s) in %.1f s: %d patches -> %d tokens x %d\n", model.c_str(),
++                     st->ep.c_str(), std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(),
++                     st->tokens_in, st->tokens_out, st->out_dim);
++        return st;
++    } catch (const std::exception & e) {
++        std::fprintf(stderr, "vision_ort_load: %s (falling back to the ggml vision graph)\n", e.what());
++    }
++#else
++    (void) position_embeddings;
++    std::fprintf(stderr, "vision_ort_load: OMNI_VISION_ORT_MODEL set but the engine was built without ENABLE_ORT_VISION\n");
++#endif
++    delete st;
++    return nullptr;
++}
++
++void vision_ort_free(vision_ort_state * & state) {
++    delete state;
++    state = nullptr;
++}
++
++bool vision_ort_run(vision_ort_state * st, const float * strip, const int32_t * positions, int n_chunks,
++                    int tokens_in_per_chunk, float * out, double & ms) {
++    if (!st || st->failed || tokens_in_per_chunk != st->tokens_in || n_chunks < 1) {
++        return false;
++    }
++#if defined(ENABLE_ORT_VISION)
++    const auto t0 = std::chrono::steady_clock::now();
++    const int64_t row = (int64_t) tokens_in_per_chunk * n_chunks * 14;   // one (channel, patch-row) line of the strip
++    const int64_t chunk_w = (int64_t) tokens_in_per_chunk * 14;
++    const int64_t chunk_elems = (int64_t) 3 * 14 * chunk_w;
++    try {
++        for (int c = 0; c < n_chunks; ++c) {
++            // strip [3][14][n_chunks * tokens_in * 14] -> this chunk's [3][14][tokens_in * 14]
++            for (int plane = 0; plane < 3 * 14; ++plane) {
++                std::memcpy(st->pixels.data() + plane * chunk_w, strip + plane * row + c * chunk_w, chunk_w * sizeof(float));
++            }
++            for (int t = 0; t < tokens_in_per_chunk; ++t) {
++                const int32_t r = positions[c * tokens_in_per_chunk + t];
++                if (r < 0 || (size_t) r * st->dim + st->dim > st->pos_table.size()) {
++                    throw std::runtime_error("position row out of range");
++                }
++                std::memcpy(st->pos.data() + (size_t) t * st->dim, st->pos_table.data() + (size_t) r * st->dim, st->dim * sizeof(float));
++            }
++            std::vector<int64_t> pixels_shape = {1, 3, 14, (int64_t) tokens_in_per_chunk * 14};
++            std::vector<int64_t> pos_shape = {1, tokens_in_per_chunk, st->dim};
++            Ort::Value inputs[2];
++            if (st->half) {
++                for (size_t i = 0; i < st->pixels.size(); ++i) {
++                    st->pixels_h[i] = Ort::Float16_t(st->pixels[i]);
++                }
++                for (size_t i = 0; i < st->pos.size(); ++i) {
++                    st->pos_h[i] = Ort::Float16_t(st->pos[i]);
++                }
++                inputs[0] = Ort::Value::CreateTensor<Ort::Float16_t>(st->mem, st->pixels_h.data(), st->pixels_h.size(), pixels_shape.data(), pixels_shape.size());
++                inputs[1] = Ort::Value::CreateTensor<Ort::Float16_t>(st->mem, st->pos_h.data(), st->pos_h.size(), pos_shape.data(), pos_shape.size());
++            } else {
++                inputs[0] = Ort::Value::CreateTensor<float>(st->mem, st->pixels.data(), st->pixels.size(), pixels_shape.data(), pixels_shape.size());
++                inputs[1] = Ort::Value::CreateTensor<float>(st->mem, st->pos.data(), st->pos.size(), pos_shape.data(), pos_shape.size());
++            }
++            const char * names[] = {"pixels", "pos"};
++            const char * out_names[] = {"embeddings"};
++            Ort::Value outputs[1];
++            st->session->Run(Ort::RunOptions{nullptr}, names, inputs, 2, out_names, outputs, 1);
++            std::vector<float> emb_f;
++            const float * emb;
++            if (outputs[0].GetTensorTypeAndShapeInfo().GetElementType() == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16) {
++                const Ort::Float16_t * h = outputs[0].GetTensorMutableData<Ort::Float16_t>();
++                const size_t total = st->tokens_out * st->out_dim;
++                emb_f.resize(total);
++                for (size_t i = 0; i < total; ++i) {
++                    emb_f[i] = static_cast<float>(h[i]);
++                }
++                emb = emb_f.data();
++            } else {
++                emb = outputs[0].GetTensorMutableData<float>();
++            }
++            const size_t n = (size_t) st->tokens_out * st->out_dim;
++            const auto shape = outputs[0].GetTensorTypeAndShapeInfo().GetShape();
++            if (shape.size() != 3 || shape[1] != st->tokens_out || shape[2] != st->out_dim) {
++                throw std::runtime_error("unexpected embeddings shape");
++            }
++            std::memcpy(out + (size_t) c * n, emb, n * sizeof(float));
++        }
++        ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++        return true;
++    } catch (const std::exception & e) {
++        st->failed = true;
++        std::fprintf(stderr, "vision_ort_run: %s (falling back to the ggml vision graph for this process)\n", e.what());
++    }
++#else
++    (void) strip; (void) positions; (void) out;
++#endif
++    return false;
++}
+diff --git a/tools/omni/vision_ort.h b/tools/omni/vision_ort.h
+new file mode 100644
+index 0000000..fa7c79b
+--- /dev/null
++++ b/tools/omni/vision_ort.h
+@@ -0,0 +1,24 @@
++// M02 Phase 6: the vision tower through ONNX Runtime inside the engine process.
++//
++// Build with -DENABLE_ORT_VISION=ON -DORT_ROOT=<Ryzen AI>/onnxruntime (include/ + lib/onnxruntime.lib);
++// at runtime set OMNI_VISION_ORT_MODEL=<vpm_o5_vit*.onnx> to route every packed vision encode through
++// that model (the exporter's tower: tools/omni/convert/convert_o5_vit_coreml.py, one 448x448 tile ->
++// 64 tokens x 2048). OMNI_VISION_ORT_EP=npu selects VitisAIExecutionProvider (XDNA 2), anything else
++// the CPU provider. Any load or run failure is logged once and the ggml graph is used instead.
++#pragma once
++#include <cstddef>
++#include <cstdint>
++
++struct ggml_tensor;
++struct vision_ort_state;
++
++bool vision_ort_compiled();
++// OMNI_VISION_ORT_COMPARE=1: keep the ggml embeddings and only log the ONNX tower's deviation.
++bool vision_ort_compare();
++// Loads the model named by the environment and the positional table; null when not requested.
++vision_ort_state * vision_ort_load(const ggml_tensor * position_embeddings, int tokens_in_per_chunk, int tokens_out_per_chunk);
++void vision_ort_free(vision_ort_state * & state);
++// strip: the packed pixels as the ggml graph's inp_raw ([3][14][tokens_in * 14], chunks back to back
++// on the last axis); positions: bucket row per input token (all chunks); out: [tokens_out][out_dim].
++bool vision_ort_run(vision_ort_state * state, const float * strip, const int32_t * positions, int n_chunks,
++                    int tokens_in_per_chunk, float * out, double & ms);

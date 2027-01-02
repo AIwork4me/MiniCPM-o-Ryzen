@@ -15,11 +15,71 @@ import wave
 
 import ryzen as r
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "perf" / "m02"))  # locks.py, shared with run_bench.py
+import locks  # noqa: E402
+
 PERF = r.HOME / "perf"
 # Experiment patches live under perf/; values are paths relative to it (E000 ones under e000/).
 PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            "apm-fix":"e000/audio-6da8aec9.patch","encoders":"e000/encoder-order.patch","vision-fix":"e000/vision-708c31d7.patch",
-           "apm-variants":"e000/apm-fix-hip-variants.patch"}
+           "apm-variants":"e000/apm-fix-hip-variants.patch",
+           # M02 Phase 2: B0-fixed source plus one MoE kernel candidate each (hand ports of AMD-Ecosystem PRs).
+           "m02-g01":"m02/patches/apm-fix+g01.patch","m02-g04a":"m02/patches/apm-fix+g04a.patch",
+           "m02-g01-g04a":"m02/patches/apm-fix+g01+g04a.patch",
+           # M02-T02/T03: the same sources plus the unit-metrics index fix (fc_unit_index read after
+           # both decodes, PR #9 port). Every formal kernel comparison from here on carries it.
+           "m02-t02":"m02/patches/apm-fix+metrics.patch","m02-t03":"m02/patches/apm-fix+g01+metrics.patch",
+           # M02 attribution builds, never a comparison arm: metrics fix + segment device sync
+           # (OMNI_ATTRIB_SYNC=1) + MMQ dispatch/expert-histogram trace (GGML_CUDA_MMQ_TRACE=<csv>).
+           "m02-attrib-b0":"m02/patches/apm-fix+metrics+attrib.patch","m02-attrib-g01":"m02/patches/apm-fix+g01+metrics+attrib.patch",
+           # G10a: T03 plus rocWMMA flash attention (GGML_HIP_ROCWMMA_FATTN=ON): the stock build runs the O5
+           # vision tower's flash attention in F32 without WMMA on gfx1151.
+           "m02-t03-wmma":"m02/patches/apm-fix+g01+metrics.patch",
+           # Phase 8: T03 plus a fast fc_mode switch (the loaded weights survive the rebuild of the session context).
+           "m02-fastswitch":"m02/patches/apm-fix+g01+metrics+fastswitch.patch",
+           # Phase 2 G02: compacted MoE tiling (AMD PR 63, hand port fe58a4a) on G01, with the metrics fix.
+           "m02-g01-g02":"m02/patches/apm-fix+g01+g02+metrics.patch",
+           # Phase 3 decode A/B on one binary: GGML_M02_MMVQ_OFF=1 routes small batches through MMQ.
+           "m02-t03-knobs":"m02/patches/apm-fix+g01+metrics+knobs.patch",
+           # Phase 6 / V06: the vision tower through ONNX Runtime inside the engine (OMNI_VISION_ORT_MODEL).
+           "m02-t03-ort":"m02/patches/apm-fix+g01+metrics+ort.patch",
+           # Token2Wav attribution on top of the index fix (metrics-t2w.patch): per-unit vocoder time summed
+           # over the unit's T2W events, metrics event released when the unit's T2W stream closes
+           "m02-t02-t2w":"m02/patches/apm-fix+metrics+t2w.patch","m02-t03-t2w":"m02/patches/apm-fix+g01+metrics+t2w.patch",
+           "m02-t03-ovapm":"m02/patches/apm-fix+g01+metrics+ovapm.patch",
+           # M02.2 uniform measurement version (metrics-v2.patch, supersedes metrics-t2w): Token2Wav
+           # attribution released through one path (close / timeout / overflow / interrupt, stamped
+           # t2w_complete), a watchdog so the last unit does not wait for a successor, per-unit
+           # stage timings (prefill, spoken / non-spoken decode, VPM / APM, Talker prefill + total)
+           # and queue_depth on every plain-duplex event. m02-t02v2 = the formal baseline (no G01),
+           # m02-t03v2 = the first candidate (G01). Every later candidate is composed on these.
+           "m02-t02v2":"m02/patches/apm-fix+metrics+v2.patch","m02-t03v2":"m02/patches/apm-fix+g01+metrics+v2.patch",
+           # The same two plus graph-stats.patch (ggml-cuda graph outcome counters printed per FC unit):
+           # from here on every candidate and its baseline carry identical measurement code.
+           "m02-t02v2-gs":"m02/patches/apm-fix+metrics+v2+gs.patch","m02-t03v2-gs":"m02/patches/apm-fix+g01+metrics+v2+gs.patch",
+           # MMVQ / MMQ small-batch routing knob on the G01 measurement build (one-binary A/B, GGML_M02_MMVQ_OFF).
+           "m02-t03v2-knobs":"m02/patches/apm-fix+g01+metrics+v2+gs+knobs.patch",
+           # G02 compacted MoE tiling on G01, uniform measurement version.
+           "m02-g01g02-v2":"m02/patches/apm-fix+g01+g02+metrics+v2+gs.patch",
+           # G10a rocWMMA flash attention on the G01 measurement build (CMake flag below).
+           "m02-t03v2-wmma":"m02/patches/apm-fix+g01+metrics+v2+gs.patch",
+           # Attribution build, never a comparison arm: segment device sync (OMNI_ATTRIB_SYNC=1) + MMQ
+           # dispatch / expert histogram trace (GGML_CUDA_MMQ_TRACE=<csv>) on the G01 measurement build.
+           "m02-attrib-g01-v2":"m02/patches/apm-fix+g01+metrics+v2+gs+attrib+trace.patch",
+           # Per-module graph switch (graph-module.patch): OMNI_O5_GRAPH_LLM=0 / OMNI_O5_GRAPH_SPEECH=0 run that
+           # module thread eager; the four-arm graph comparison on one binary.
+           "m02-t03v2-gs-gmod":"m02/patches/apm-fix+g01+metrics+v2+gs+gmod.patch",
+           # v2 + graph-stats + graph-module + rocm-reg-name (the O5 graph variant switch finally finds the ROCm
+           # registry on HIP; OMNI_O5_CUDA_GRAPH_VARIANTS=0 restores the old behaviour on the same binary).
+           "m02-t03v2-gs2":"m02/patches/apm-fix+g01+metrics+v2+gs+gmod+regn.patch",
+           "m02-g01g02-v2-gs2":"m02/patches/apm-fix+g01+g02+metrics+v2+gs+gmod+regn.patch",
+           "m02-t02v2-gs2":"m02/patches/apm-fix+metrics+v2+gs+gmod+regn.patch",
+           "m02-t03v2-gs2-wmma":"m02/patches/apm-fix+g01+metrics+v2+gs+gmod+regn.patch"}
+CMAKE_EXTRA = {"m02-t03-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
+               "m02-t03v2-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
+               "m02-t03v2-gs2-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
+               "m02-t03-ovapm":["-DENABLE_OV_APM=ON","-DOV_ROOT=" + (Path(__file__).resolve().parent / ".local/m02/venv-ov/Lib/site-packages/openvino").as_posix()],
+               "m02-t03-ort":["-DENABLE_ORT_VISION=ON","-DORT_ROOT=C:/Program Files/RyzenAI/1.7.1/onnxruntime"]}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present
 # Profiling build: per-op HIP event trace (ggml-cuda.cu). Never a comparison arm.
 TRACE = {"trace": "op-trace.patch", "trace-eager": "op-trace.patch"}
@@ -155,6 +215,7 @@ def source(case, create=False):
         r.run(["git","worktree","add","--detach",src,r.LOCK["engine"]],r.ENGINE)
         for patch in chain:
             r.run(["git","apply",patch],src)
+        r.run(["git","add","-N","."],src)  # files a patch creates must show in git diff --numstat
     if r.git(src,"rev-parse","HEAD")!=r.LOCK["engine"] or r.git(src,"diff","--numstat","HEAD")!=expected_numstat(chain).strip():
         raise ValueError("Unexpected source changes. Retain the old worktree and inspect it.")
     for patch in reversed(chain):
@@ -170,6 +231,9 @@ def settings(sdk, case):
               "-DGGML_STATIC=OFF", "-DGGML_HIP_GRAPHS="+("OFF" if case=="graphs-off" else "ON")]
     if case in KERNEL:
         flags.append(KERNEL[case])
+    if case in CMAKE_EXTRA:
+        extra = CMAKE_EXTRA[case]
+        flags.extend([extra] if isinstance(extra, str) else extra)
     return flags
 
 
@@ -201,8 +265,15 @@ def build(sdk, case, env, jobs):
     if not marker.exists() and (directory/"CMakeCache.txt").exists():
         raise ValueError("Unidentified CMake cache. Move it aside first.")
     write(marker,bind)
-    r.run(["cmake","-G","Ninja","-S",src,"-B",directory,*options],env=env)
-    r.run(["cmake","--build",directory,"--target","llama-omni-server","--parallel",jobs],env=env)
+    # Another agent may be measuring on the one GPU right now: a compile would skew it. Wait for
+    # the BENCH lock (and for a build that holds BUILD) instead of starting on top of it.
+    import locks
+    lk=locks.wait_then_acquire_build(case)
+    try:
+        r.run(["cmake","-G","Ninja","-S",src,"-B",directory,*options],env=env)
+        r.run(["cmake","--build",directory,"--target","llama-omni-server","--parallel",jobs],env=env)
+    finally:
+        locks.release(lk)
     cache = (directory/"CMakeCache.txt").read_text(encoding="utf-8")
     for option in ("GGML_HIP:BOOL=ON", "GGML_HIP_GRAPHS:BOOL="+("OFF" if case=="graphs-off" else "ON")):
         if option not in cache.splitlines():

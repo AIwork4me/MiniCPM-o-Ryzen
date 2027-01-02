@@ -38,4 +38,36 @@ export function speed(state,event) {
   return {state:event,title,note,reply:title+'。口播 '+claim+' 倍，按耗时计算 '+note,
     rows:[['优化前',before+' 秒',''],['优化后',after+' 秒',''],['口播',claim+' 倍',good?'seen':'wrong']]};
 }
-export const scenes={pack:packing,speed};
+// MAC_PARITY tools: the two functions the Mac reference benchmark registers (Anionex de75227
+// sessions.json), implemented locally so the same questions can be replayed here.
+// calculator evaluates a plain arithmetic expression (digits, decimal point, + - * / and parentheses
+// only; anything else is rejected) and answers with the result.
+export function calculator(state,event) {
+  if (event===undefined) return {state:null,title:'等你出题',rows:[],note:'请说一道四则运算',reply:'请告诉我算式'};
+  if (!exact(event,'expression') || typeof event.expression!=='string' || event.expression.length>80) throw Error('expression');
+  const src=event.expression.replace(/\s+/g,'');
+  if (!src || !/^[\d.+\-*/()]+$/.test(src)) throw Error('expression');
+  let i=0;
+  const peek=()=>src[i], take=c=>{ if(peek()!==c) throw Error('syntax'); i++; };
+  function expr(){ let v=term(); while(peek()==='+'||peek()==='-'){ const op=src[i++]; const r=term(); v=op==='+'?v+r:v-r; } return v; }
+  function term(){ let v=factor(); while(peek()==='*'||peek()==='/'){ const op=src[i++]; const r=factor(); if(op==='/'){ if(r===0) throw Error('divide by zero'); v/=r; } else v*=r; } return v; }
+  function factor(){ let sign=1; while(peek()==='+'||peek()==='-'){ if(src[i]==='-')sign=-sign; i++; } let v;
+    if(peek()==='('){ take('('); v=expr(); take(')'); }
+    else { const m=/^\d+(\.\d+)?/.exec(src.slice(i)); if(!m) throw Error('number'); i+=m[0].length; v=Number(m[0]); }
+    return sign*v; }
+  const value=expr()*1; if(i!==src.length || !Number.isFinite(value)) throw Error('syntax');
+  const text=Number.isInteger(value)?String(value):String(Number(value.toPrecision(10)));
+  return {state:event,title:text,rows:[['算式',event.expression,''],['结果',text,'seen']],note:event.expression+' = '+text,
+    reply:'计算结果：'+text+'。'};
+}
+
+// get_current_time answers with this computer's local date and time (the Mac tool's contract).
+export function get_current_time(state,event,now=new Date()) {
+  if (event!==undefined && !exact(event,'')) throw Error('no arguments');
+  const pad=n=>String(n).padStart(2,'0');
+  const week='日一二三四五六'[now.getDay()];
+  const text=`${now.getFullYear()}年${now.getMonth()+1}月${now.getDate()}日 星期${week} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  return {state:null,title:text,rows:[['本地时间',text,'seen']],note:text,reply:'现在是 '+text+'。'};
+}
+
+export const scenes={pack:packing,speed,calculator,get_current_time};

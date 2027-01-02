@@ -1,0 +1,667 @@
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+index 3e0ee52..fbc2b30 100644
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -249,2 +249,3 @@ struct audition_weights {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+@@ -328,2 +329,3 @@ struct audition_ctx {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+@@ -362,2 +364,21 @@ struct audition_ctx {
+
++// ggml_conv_1d hardcodes an F16 im2col and passes it as the MUL_MAT src0 with
++// the weights as src1. The CPU backend only accepts F32 activations as src1,
++// so F16 conv weights fail the scheduler. Use an F32 im2col and keep the
++// weights as src0 (F16 weights x F32 activations is supported everywhere).
++static ggml_tensor * audition_conv_1d_ph(
++        ggml_context * ctx,
++        ggml_tensor  * weight,
++        ggml_tensor  * input,
++        int            stride,
++        int            dilation) {
++    ggml_tensor * im2col = ggml_im2col(ctx, weight, input, stride, 0, weight->ne[0] / 2, 0, dilation, 0, false, GGML_TYPE_F32);
++    ggml_tensor * result = ggml_mul_mat(
++        ctx,
++        ggml_reshape_2d(ctx, weight, weight->ne[0] * weight->ne[1], weight->ne[2]),
++        ggml_reshape_2d(ctx, im2col, im2col->ne[0], im2col->ne[2] * im2col->ne[1]));
++    result = ggml_cont(ctx, ggml_transpose(ctx, result));
++    return ggml_reshape_3d(ctx, result, im2col->ne[1], weight->ne[2], im2col->ne[2]);
++}
++
+ struct audition_graph {
+@@ -458,3 +479,3 @@ struct audition_graph {
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+@@ -463,3 +484,3 @@ struct audition_graph {
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -2371,5 +2371,4 @@
+             const auto t_prefill_end = std::chrono::steady_clock::now();
+             const double prefill_ms = elapsed_ms(t_prefill_start, t_prefill_end);
+             stamp_progress(); // prefill finished
+-            const int fc_unit_index = octx->fc_unit_index;
+
+@@ -2417,5 +2416,8 @@
+             {
+                 // Per-Unit metrics event on the FC realtime stream.
++                // Prefill only queued work. Read the index after both decodes
++                // completed, before this WS handler can submit the next unit.
++                const int fc_unit_index = octx->fc_unit_index;
+                 const int steps = octx->fc_last_non_spoken_steps.load(std::memory_order_relaxed);
+                 json m;
+                 m["type"] = "response.unit.metrics";
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index 5abce0f..3043d33 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -6097,6 +6097,24 @@ static bool duplex_decode(omni_context * ctx_omni,
+                           int round_idx);
+ 
+ 
++// M02 attribution: with OMNI_ATTRIB_SYNC=1 every [prof] segment ends on a completed device, so the
++// prefill / spoken / non-spoken lines carry their own GPU time instead of leaving the queued
++// prefill kernels to be drained (and timed) by the next synchronising decode. Attribution builds
++// only; the default is untouched (no synchronisation, no cost).
++static bool omni_attrib_sync_on() {
++    static const bool on = [] {
++        const char * e = std::getenv("OMNI_ATTRIB_SYNC");
++        return e && *e && *e != '0';
++    }();
++    return on;
++}
++
++static void omni_attrib_sync(struct llama_context * llm) {
++    if (omni_attrib_sync_on() && llm) {
++        llama_synchronize(llm);
++    }
++}
++
+ static bool omni_mem_trace_on() {
+     static const bool on = [] {
+         const char * e = std::getenv("LLAMA_OMNI_MEM_TRACE");
+@@ -12862,6 +12880,7 @@ static O5FusedPrefill duplex_do_prefill_one_fused(omni_context * ctx_omni, commo
+         // the window is enforced after decode (end of the unit), like Python streaming_generate
+     }
+ 
++    omni_attrib_sync(ctx_omni->ctx_llama);
+     auto t_end = std::chrono::high_resolution_clock::now();
+     double ms = std::chrono::duration<double, std::milli>(t_end - t_begin).count();
+ #if defined(__APPLE__) && defined(__arm64__) && TARGET_OS_IPHONE
+@@ -13752,6 +13771,7 @@ static bool duplex_decode_non_spoken_o5(omni_context * ctx_omni, common_params *
+     fc_emit(ctx_omni, std::move(ev));
+     {
+         const int n_past_after_decode = ctx_omni->n_past;
++        omni_attrib_sync(ctx_omni->ctx_llama);
+         const double ns_ms = std::chrono::duration<double, std::milli>(
+             std::chrono::high_resolution_clock::now() - t_ns0).count();
+         print_with_timestamp("[prof] llm decode (fc non-spoken) n_past=%d->%d tokens=%d ms=%.1f steps=%d\n",
+@@ -14120,6 +14140,7 @@ static bool duplex_do_decode(omni_context * ctx_omni, common_params * params,
+             return fail_text_stream();
+         }
+         if (ctx_omni->fc_mode) {
++            omni_attrib_sync(ctx_omni->ctx_llama);
+             const double fc_ms = std::chrono::duration<double, std::milli>(
+                 std::chrono::high_resolution_clock::now() - t_fc_dec0).count();
+             print_with_timestamp("[prof] llm decode (fc spoken) n_past=%d->%d tokens=%d ms=%.1f\n",
+diff --git a/tools/omni/vision.cpp b/tools/omni/vision.cpp
+index 8cd51f7..94bdbbe 100644
+--- a/tools/omni/vision.cpp
++++ b/tools/omni/vision.cpp
+@@ -4235,6 +4235,42 @@ bool vision_packed_encode(struct vision_ctx * ctx, int n_threads, const struct v
+         return false;
+     }
+     ggml_backend_tensor_get(embeddings, out, 0, (size_t) expected * sizeof(float));
++
++    // M02 attribution dump (OMNI_VISION_DUMP_DIR=<dir>, first OMNI_VISION_DUMP_MAX calls, default 2):
++    // the packed pixels, the position indices and the embeddings of real frames, for the
++    // GGUF -> PyTorch -> ONNX -> NPU equivalence checks (V00). Reads device memory synchronously;
++    // never take a performance number from a process with the dump enabled.
++    if (const char * m02_dump_dir = std::getenv("OMNI_VISION_DUMP_DIR")) {
++        static int m02_dump_left = std::getenv("OMNI_VISION_DUMP_MAX") ? std::atoi(std::getenv("OMNI_VISION_DUMP_MAX")) : 2;
++        if (m02_dump_left > 0) {
++            m02_dump_left--;
++            static int m02_dump_seq = 0;
++            const int seq = m02_dump_seq++;
++            auto m02_dump = [&](ggml_tensor * t, const char * tag) {
++                if (!t) {
++                    return;
++                }
++                std::vector<uint8_t> data(ggml_nbytes(t));
++                ggml_backend_tensor_get(t, data.data(), 0, ggml_nbytes(t));
++                const std::string base = std::string(m02_dump_dir) + "/packed" + std::to_string(seq) + "_" + tag;
++                if (FILE * fp = std::fopen((base + ".bin").c_str(), "wb")) {
++                    std::fwrite(data.data(), 1, data.size(), fp);
++                    std::fclose(fp);
++                }
++                if (FILE * fp = std::fopen((base + ".meta").c_str(), "w")) {
++                    std::fprintf(fp, "%s %d %" PRId64 " %" PRId64 " %" PRId64 " %" PRId64 "\n", t->name, (int) t->type,
++                                 t->ne[0], t->ne[1], t->ne[2], t->ne[3]);
++                    std::fclose(fp);
++                }
++            };
++            m02_dump(inp_raw, "inp_raw");
++            m02_dump(vision_find_input(gf, "positions"), "positions");
++            m02_dump(embeddings, "embeddings");
++            fprintf(stderr, "[m02-dump] vision packed%d: inp_raw %lld elems, embeddings %lld elems\n",
++                    seq, (long long) ggml_nelements(inp_raw), (long long) ggml_nelements(embeddings));
++            fflush(stderr);
++        }
++    }
+     return true;
+ }
+ 
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 393a189..dc22fdb 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -4053,6 +4053,90 @@ static void launch_mul_mat_q(ggml_backend_cuda_context & ctx, const mmq_args & a
+     }
+ }
+ 
++
++// M02 attribution trace: one CSV line per MMQ launch with the real dispatch (tile width, grid,
++// shared memory) and, for MoE, the token histogram read back from expert_bounds. Host side only and
++// gated by GGML_CUDA_MMQ_TRACE=<csv path>; it copies expert_bounds synchronously, so run it with
++// GGML_CUDA_DISABLE_GRAPHS=1 and never take a performance number from a traced process.
++#include <algorithm>
++#include <cstdio>
++#include <cstdlib>
++#include <vector>
++
++static bool mmq_trace_wanted() {
++    static const bool on = [] { const char * p = std::getenv("GGML_CUDA_MMQ_TRACE"); return p && *p; }();
++    return on;
++}
++
++static FILE * mmq_trace_file() {
++    static FILE * f = [] () -> FILE * {
++        const char * p = std::getenv("GGML_CUDA_MMQ_TRACE");
++        if (!p || !*p) {
++            return nullptr;
++        }
++        FILE * out = fopen(p, "a");
++        if (out) {
++            fprintf(out, "type,cc,wmma,mfma,nrows_x,ncols_x,ncols_dst,ncols_y,nrows_dst,nchannels_x,nchannels_y,nsamples_x,nsamples_y,"
++                         "ncols_max,ncols_per_expert,g01_tile_target,mmq_x_max,mmq_x_best,mmq_y,nwarps,warp_size,granularity,nbytes_shared,"
++                         "nty,ntx,ntzw,blocks_total,use_stream_k,expert_bounds,experts_nonempty,tokens_min,tokens_med,tokens_max,"
++                         "tiles_hit_sum,blocks_nonempty\n");
++            fflush(out);
++        }
++        return out;
++    }();
++    return f;
++}
++
++template <ggml_type type>
++static void mmq_trace_record(const mmq_args & args, const int cc, const int warp_size, const int nwarps,
++                             const int mmq_y, const int mmq_x_max, const int mmq_x_best, const bool use_stream_k) {
++    FILE * out = mmq_trace_file();
++    if (!out) {
++        return;
++    }
++    const int nty  = (int) ((args.nrows_x + mmq_y - 1) / mmq_y);
++    const int ntx  = (int) ((args.ncols_max + mmq_x_best - 1) / mmq_x_best);
++    const int ntzw = (int) (args.nchannels_y * args.nsamples_y);
++    int experts_nonempty = 0, tokens_min = 0, tokens_med = 0, tokens_max = 0, tiles_hit_sum = 0;
++    std::vector<int> counts;
++    if (args.expert_bounds != nullptr && args.nsamples_y == 1) {
++        std::vector<int32_t> bounds(args.nchannels_y + 1, -1);
++        if (cudaMemcpy(bounds.data(), args.expert_bounds, bounds.size() * sizeof(int32_t), cudaMemcpyDeviceToHost) == cudaSuccess) {
++            const int ncols = (int) args.ncols_max;
++            for (int64_t z = 0; z < args.nchannels_y; ++z) {
++                const int lo = bounds[z], hi = bounds[z + 1];
++                const int n = hi - lo;
++                counts.push_back(n);
++                if (n > 0) {
++                    experts_nonempty++;
++                    const int first = std::min(lo, ncols) / mmq_x_best;
++                    const int last  = (std::min(hi, ncols) + mmq_x_best - 1) / mmq_x_best;
++                    tiles_hit_sum += std::max(0, last - first);
++                }
++            }
++            std::sort(counts.begin(), counts.end());
++            if (!counts.empty()) {
++                tokens_min = counts.front();
++                tokens_med = counts[counts.size() / 2];
++                tokens_max = counts.back();
++            }
++        }
++    }
++    const int64_t ncols_per_expert = args.nchannels_y > 0 ? (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y : 0;
++    // what G01 (AMD PR 39) would tile over on RDNA3.5; equals ncols_max when the build has no G01
++    const int64_t g01_tile_target = (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc))
++        ? (2 * ncols_per_expert < args.ncols_max ? 2 * ncols_per_expert : args.ncols_max) : args.ncols_max;
++    fprintf(out, "%s,%d,%d,%d,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%d,%d,%d,%d,%d,%d,%zu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
++            ggml_type_name(type), cc, (int) amd_wmma_available(cc), (int) amd_mfma_available(cc),
++            (long long) args.nrows_x, (long long) args.ncols_x, (long long) args.ncols_dst, (long long) args.ncols_y, (long long) args.nrows_dst,
++            (long long) args.nchannels_x, (long long) args.nchannels_y, (long long) args.nsamples_x, (long long) args.nsamples_y,
++            (long long) args.ncols_max, (long long) ncols_per_expert, (long long) g01_tile_target, mmq_x_max, mmq_x_best, mmq_y, nwarps, warp_size,
++            mmq_get_granularity_host(mmq_x_best, cc),
++            (size_t) mmq_get_nbytes_shared<type>(mmq_x_best, mmq_y, cc, warp_size, nwarps),
++            nty, ntx, ntzw, nty * ntx * ntzw, (int) use_stream_k, args.expert_bounds != nullptr, experts_nonempty, tokens_min, tokens_med, tokens_max,
++            tiles_hit_sum, nty * tiles_hit_sum);
++    fflush(out);
++}
+ template <ggml_type type>
+ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream) {
+     const int    id     = ggml_cuda_get_device();
+@@ -4082,6 +4166,10 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+         }
+     }
+ 
++    if (mmq_trace_wanted()) {
++        mmq_trace_record<type>(args, cc, warp_size, nwarps, mmq_y, mmq_x_max, mmq_x_best, args.use_stream_k);
++    }
++
+     switch (mmq_x_best) {
+         case   8:
+             launch_mul_mat_q<type,   8>(ctx, args, stream);
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 5282176..ada7db2 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -88,6 +88,291 @@
+ #include <string>
+ #include <vector>
+ 
++
++// ---- M01-PERF op trace: env-gated HIP event timing. Off unless GGML_CUDA_OP_TRACE=<csv path>.
++// Rows: one per eager ggml node (op/name/ne), per graph replay, per host<->device copy and per
++// synchronize. gpu_us comes from two hipEvents on the node's stream; cpu0/cpu1 bracket the launch.
++#include <chrono>
++#include <list>
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
++#include <dbghelp.h>
++#include <cstring>
++#pragma comment(lib, "dbghelp.lib")
++#pragma comment(lib, "psapi.lib")
++
++namespace optrace {
++
++void install_crash_filter();
++
++struct config_t {
++    bool        on        = false;
++    bool        graph_log = false;
++    std::string path;
++    config_t() {
++        const char * e = std::getenv("GGML_CUDA_OP_TRACE");
++        on = e && *e;
++        if (on) {
++            path = e;
++        }
++        graph_log = std::getenv("GGML_CUDA_GRAPH_TRACE") != nullptr;
++    }
++};
++
++inline config_t & cfg() {
++    static config_t c = [] { install_crash_filter(); return config_t(); }();
++    return c;
++}
++
++struct rec {
++    uint64_t    seq    = 0;
++    int64_t     cpu0   = 0;
++    int64_t     cpu1   = 0;
++    cudaEvent_t ev0    = nullptr;
++    cudaEvent_t ev1    = nullptr;
++    const char * op    = "";
++    const char * name  = "";
++    int64_t      a     = 0;  // op-specific: ne0 / bytes / node count
++    int64_t      b     = 0;
++    int64_t      c     = 0;
++    float        gpu_ms = -1.f;
++    bool         ended  = false;
++};
++
++struct sink_t {
++    std::mutex      m;
++    FILE *          f      = nullptr;
++    uint64_t        seq    = 0;
++    uint64_t        rows   = 0;
++    double          cpu_ms = 0;
++    double          gpu_ms = 0;
++    std::list<rec>   pending;  // nodes are stable: spans stay owned by their thread until end()
++};
++inline sink_t & sink() {
++    static sink_t s;
++    return s;
++}
++
++inline int64_t now_ns() {
++    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++// vendors/hip.h aliases Record/Synchronize/Destroy/CreateWithFlags but not Query/ElapsedTime.
++inline cudaError_t query(cudaEvent_t e) {
++#ifdef GGML_USE_HIP
++    return hipEventQuery(e);
++#else
++    return cudaEventQuery(e);
++#endif
++}
++
++inline cudaError_t elapsed(float * ms, cudaEvent_t a, cudaEvent_t b) {
++#ifdef GGML_USE_HIP
++    return hipEventElapsedTime(ms, a, b);
++#else
++    return cudaEventElapsedTime(ms, a, b);
++#endif
++}
++
++inline void open_locked() {
++    auto & s = sink();
++    if (!s.f) {
++        s.f = std::fopen(cfg().path.c_str(), "wb");
++        if (s.f) {
++            std::fprintf(s.f, "seq,t0_ns,t1_ns,op,name,a,b,c,gpu_us\n");
++        }
++    }
++}
++
++inline void write_locked(rec & r) {
++    auto & s = sink();
++    open_locked();
++    if (s.f) {
++        std::fprintf(s.f, "%llu,%lld,%lld,%s,%s,%lld,%lld,%lld,%.1f\n",
++                     (unsigned long long) r.seq, (long long) r.cpu0, (long long) r.cpu1, r.op, r.name,
++                     (long long) r.a, (long long) r.b, (long long) r.c, r.gpu_ms * 1000.f);
++        if (++s.rows % 4096 == 0) {
++            std::fflush(s.f);
++        }
++    }
++    s.cpu_ms += double(r.cpu1 - r.cpu0) / 1e6;
++    if (r.gpu_ms >= 0.f) {
++        s.gpu_ms += r.gpu_ms;
++    }
++}
++
++inline void finish_locked(rec & r) {
++    CUDA_CHECK(elapsed(&r.gpu_ms, r.ev0, r.ev1));
++    CUDA_CHECK(cudaEventDestroy(r.ev0));
++    CUDA_CHECK(cudaEventDestroy(r.ev1));
++    write_locked(r);
++}
++
++inline void resolve_ready_locked() {  // only spans whose end event already fired; never waits
++    auto & s = sink();
++    while (!s.pending.empty() && s.pending.front().ended && query(s.pending.front().ev1) == cudaSuccess) {
++        finish_locked(s.pending.front());
++        s.pending.pop_front();
++    }
++}
++
++inline void resolve_ended_locked() {  // too many open spans: drain the finished ones, keep the rest in place
++    auto & s = sink();
++    for (auto it = s.pending.begin(); it != s.pending.end();) {
++        if (it->ended) {
++            CUDA_CHECK(cudaEventSynchronize(it->ev1));
++            finish_locked(*it);
++            it = s.pending.erase(it);
++        } else {
++            ++it;
++        }
++    }
++}
++
++inline bool capturing(cudaStream_t stream) {
++#ifdef GGML_USE_HIP
++    hipStreamCaptureStatus status;
++    return hipStreamGetCaptureInfo(stream, &status, nullptr) == hipSuccess && status != hipStreamCaptureStatusNone;
++#else
++    cudaStreamCaptureStatus status;
++    return cudaStreamGetCaptureInfo(stream, &status, nullptr) == cudaSuccess && status != cudaStreamCaptureStatusNone;
++#endif
++}
++
++// Start a timed span on `stream`; nullptr when inactive or the stream is capturing.
++inline rec * begin(bool active, cudaStream_t stream, const char * op, const char * name, int64_t a, int64_t b, int64_t c) {
++    if (!active || !cfg().on || capturing(stream)) {
++        return nullptr;
++    }
++    auto & s = sink();
++    std::lock_guard<std::mutex> lk(s.m);
++    if (s.pending.size() >= 4096) {
++        resolve_ended_locked();
++    }
++    s.pending.push_back(rec());
++    rec & r = s.pending.back();
++    r.seq = s.seq++;
++    r.op = op;
++    r.name = name;
++    r.a = a;
++    r.b = b;
++    r.c = c;
++    CUDA_CHECK(cudaEventCreateWithFlags(&r.ev0, 0));  // 0 = default, timing enabled
++    CUDA_CHECK(cudaEventCreateWithFlags(&r.ev1, 0));
++    CUDA_CHECK(cudaEventRecord(r.ev0, stream));
++    r.cpu0 = now_ns();
++    return &r;
++}
++
++inline void end(rec * r, cudaStream_t stream) {
++    if (!r) {
++        return;
++    }
++    r->cpu1 = now_ns();
++    CUDA_CHECK(cudaEventRecord(r->ev1, stream));
++    auto & s = sink();
++    std::lock_guard<std::mutex> lk(s.m);
++    r->ended = true;
++    resolve_ready_locked();
++}
++
++inline void flush() {
++    if (!cfg().on) {
++        return;
++    }
++    auto & s = sink();
++    std::lock_guard<std::mutex> lk(s.m);
++    resolve_ended_locked();
++    if (s.f) {
++        std::fflush(s.f);
++    }
++}
++
++inline void close_and_report() {
++    if (!cfg().on) {
++        return;
++    }
++    flush();
++    auto & s = sink();
++    std::lock_guard<std::mutex> lk(s.m);
++    if (s.f) {
++        std::fclose(s.f);
++        s.f = nullptr;
++    }
++    GGML_LOG_INFO("%s: op trace rows=%llu cpu_launch_ms=%.1f gpu_ms=%.1f -> %s\n", __func__,
++                  (unsigned long long) s.rows, s.cpu_ms, s.gpu_ms, cfg().path.c_str());
++}
++
++// Crash evidence (GGML_CUDA_CRASH_TRACE=1): unhandled-exception filter that prints the faulting
++// module+offset and a module+offset stack walk to stderr before the process dies. Nothing else.
++inline LONG WINAPI crash_filter(EXCEPTION_POINTERS * ep) {
++    const DWORD code = ep->ExceptionRecord->ExceptionCode;
++    const DWORD64 addr = (DWORD64) ep->ExceptionRecord->ExceptionAddress;
++    HMODULE mod = nullptr;
++    char name[MAX_PATH] = "?";
++    GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
++                       (LPCSTR) addr, &mod);
++    if (mod) {
++        GetModuleFileNameA(mod, name, MAX_PATH);
++    }
++    const char * base_name = std::strrchr(name, '\\');
++    base_name = base_name ? base_name + 1 : name;
++    std::fprintf(stderr, "\noptrace: UNHANDLED exception 0x%08lX at %s+0x%llx\n", (unsigned long) code, base_name,
++                 (unsigned long long) (mod ? addr - (DWORD64) mod : addr));
++    if (code == EXCEPTION_ACCESS_VIOLATION && ep->ExceptionRecord->NumberParameters >= 2) {
++        std::fprintf(stderr, "  access type=%llu target=0x%llx\n",
++                     (unsigned long long) ep->ExceptionRecord->ExceptionInformation[0],
++                     (unsigned long long) ep->ExceptionRecord->ExceptionInformation[1]);
++    }
++    HANDLE proc = GetCurrentProcess();
++    SymInitializeW(proc, nullptr, TRUE);
++    STACKFRAME64 frame = {};
++    frame.AddrPC.Offset    = ep->ContextRecord->Rip;    frame.AddrPC.Mode    = AddrModeFlat;
++    frame.AddrStack.Offset = ep->ContextRecord->Rsp;    frame.AddrStack.Mode = AddrModeFlat;
++    frame.AddrFrame.Offset = ep->ContextRecord->Rbp;    frame.AddrFrame.Mode = AddrModeFlat;
++    std::fprintf(stderr, "  stack (module+offset):\n");
++    for (int i = 0; i < 40; ++i) {
++        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, proc, GetCurrentThread(), &frame, ep->ContextRecord, nullptr,
++                         SymFunctionTableAccess64, SymGetModuleBase64, nullptr) || !frame.AddrPC.Offset) {
++            break;
++        }
++        DWORD64 base = SymGetModuleBase64(proc, frame.AddrPC.Offset);
++        char modname[MAX_PATH] = "?";
++        if (base) {
++            IMAGEHLP_MODULE64 m = {};
++            m.SizeOfStruct = sizeof(m);
++            if (SymGetModuleInfo64(proc, base, &m) && m.ModuleName) {
++                std::strncpy(modname, m.ModuleName, MAX_PATH - 1);
++            }
++        }
++        std::fprintf(stderr, "    #%02d %s+0x%llx\n", i, modname,
++                     (unsigned long long) (base ? frame.AddrPC.Offset - base : frame.AddrPC.Offset));
++    }
++    std::fflush(stderr);
++    return EXCEPTION_EXECUTE_HANDLER;
++}
++
++inline void install_crash_filter() {
++    if (std::getenv("GGML_CUDA_CRASH_TRACE")) {
++        SetUnhandledExceptionFilter(crash_filter);
++    }
++}
++
++
++// Graph capture/replay evidence: logged per capture and per replay when GGML_CUDA_GRAPH_TRACE is set.
++inline void graph_note(const char * what, const void * key, const void * instance, uint64_t n) {
++    if (!cfg().graph_log) {
++        return;
++    }
++    GGML_LOG_INFO("optrace: graph %s key=%p instance=%p n=%llu t_ns=%lld\n", what, key, instance,
++                  (unsigned long long) n, (long long) now_ns());
++}
++
++} // namespace optrace
++// ---- end M01-PERF op trace ----
++
+ static_assert(sizeof(half) == sizeof(ggml_fp16_t), "wrong fp16 size");
+ 
+ #define GGML_LOG_WARN_ONCE(str) \
+@@ -686,16 +971,20 @@ static void ggml_backend_cuda_buffer_set_tensor(ggml_backend_buffer_t buffer, gg
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
+ 
+     ggml_cuda_set_device(ctx->device);
++    optrace::rec * optrace_c = optrace::begin(true, cudaStreamPerThread, "COPY_H2D", tensor->name, (int64_t) size, 0, 0);
+     CUDA_CHECK(cudaMemcpyAsync((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
++    optrace::end(optrace_c, cudaStreamPerThread);
+ }
+ 
+ static void ggml_backend_cuda_buffer_get_tensor(ggml_backend_buffer_t buffer, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
+     ggml_backend_cuda_buffer_context * ctx = (ggml_backend_cuda_buffer_context *) buffer->context;
+ 
+     ggml_cuda_set_device(ctx->device);
++    optrace::rec * optrace_c = optrace::begin(true, cudaStreamPerThread, "COPY_D2H", tensor->name, (int64_t) size, 0, 0);
+     CUDA_CHECK(cudaMemcpyAsync(data, (const char *) tensor->data + offset, size, cudaMemcpyDeviceToHost, cudaStreamPerThread));
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
++    optrace::end(optrace_c, cudaStreamPerThread);
+ }
+ 
+ static void ggml_backend_cuda_buffer_set_tensor_2d(ggml_backend_buffer_t buffer, struct ggml_tensor * tensor, const void * data,
+@@ -3155,6 +3444,7 @@ static const char * ggml_backend_cuda_get_name(ggml_backend_t backend) {
+ static void ggml_backend_cuda_free(ggml_backend_t backend) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *)backend->context;
+ 
++    optrace::close_and_report();
+     delete cuda_ctx;
+     delete backend;
+ }
+@@ -3165,7 +3455,9 @@ static void ggml_backend_cuda_set_tensor_async(ggml_backend_t backend, ggml_tens
+ 
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+ 
++    optrace::rec * optrace_c = optrace::begin(true, cuda_ctx->stream(), "COPY_H2D_ASYNC", tensor->name, (int64_t) size, 0, 0);
+     CUDA_CHECK(cudaMemcpyAsync((char *) tensor->data + offset, data, size, cudaMemcpyHostToDevice, cuda_ctx->stream()));
++    optrace::end(optrace_c, cuda_ctx->stream());
+ }
+ 
+ static void ggml_backend_cuda_get_tensor_async(ggml_backend_t backend, const ggml_tensor * tensor, void * data, size_t offset, size_t size) {
+@@ -3174,7 +3466,9 @@ static void ggml_backend_cuda_get_tensor_async(ggml_backend_t backend, const ggm
+ 
+     GGML_ASSERT(buf->buft == ggml_backend_cuda_buffer_type(cuda_ctx->device) && "unsupported buffer type");
+ 
++    optrace::rec * optrace_c = optrace::begin(true, cuda_ctx->stream(), "COPY_D2H_ASYNC", tensor->name, (int64_t) size, 0, 0);
+     CUDA_CHECK(cudaMemcpyAsync(data, (const char *) tensor->data + offset, size, cudaMemcpyDeviceToHost, cuda_ctx->stream()));
++    optrace::end(optrace_c, cuda_ctx->stream());
+ }
+ 
+ static void ggml_backend_cuda_set_tensor_2d_async(ggml_backend_t backend, struct ggml_tensor * tensor, const void * data,
+@@ -3257,7 +3551,10 @@ static bool ggml_backend_cuda_cpy_tensor_async(ggml_backend_t backend_src, ggml_
+ static void ggml_backend_cuda_synchronize(ggml_backend_t backend) {
+     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *)backend->context;
+ 
++    optrace::rec * optrace_s = optrace::begin(true, cuda_ctx->stream(), "SYNC", "", 0, 0, 0);
+     CUDA_CHECK(cudaStreamSynchronize(cuda_ctx->stream()));
++    optrace::end(optrace_s, cuda_ctx->stream());
++    optrace::flush();
+ 
+     GGML_UNUSED(backend);
+ }
+@@ -4484,7 +4781,10 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+                 GGML_UNUSED(integrated);
+ #endif  // NDEBUG
+ 
++                optrace::rec * optrace_r = optrace::begin(!use_cuda_graph, cuda_ctx->stream(), ggml_op_name(node->op), node->name,
++                                                          node->ne[0], node->ne[1], node->ne[2]);
+                 bool ok = ggml_cuda_compute_forward(*cuda_ctx, node);
++                optrace::end(optrace_r, cuda_ctx->stream());
+                 if (!ok) {
+                     GGML_LOG_ERROR("%s: op not supported %s (%s)\n", __func__, node->name, ggml_op_name(node->op));
+                 }
+@@ -4506,6 +4806,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+ 
+             CUDA_CHECK(cudaStreamEndCapture(cuda_ctx->stream(), &graph->graph));
+             ++cuda_ctx->graph_captures;
++            optrace::graph_note("capture", graph_key, graph->graph, cgraph->n_nodes);
+             graph_evaluated_or_captured = true; // CUDA graph has been captured
+ 
+             std::lock_guard<std::mutex> lock(ggml_cuda_lock);
+@@ -4526,8 +4827,12 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+             ggml_cuda_graph_update_executable(cuda_ctx, graph_key);
+         }
+         // Launch graph
++        optrace::rec * optrace_g = optrace::begin(true, cuda_ctx->stream(), "GRAPH_REPLAY", "", cgraph->n_nodes,
++                                                  (int64_t) (uintptr_t) graph_key, 0);
+         CUDA_CHECK(cudaGraphLaunch(graph->instance, cuda_ctx->stream()));
+         ++cuda_ctx->graph_replays;
++        optrace::end(optrace_g, cuda_ctx->stream());
++        optrace::graph_note("replay", graph_key, graph->instance, graph->n_stable_launches);
+ #else
+         GGML_UNUSED(graph_key);
+         graph_evaluated_or_captured = true;
+@@ -4620,7 +4925,10 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+         CUDA_CHECK(cudaStreamBeginCapture(cuda_ctx->stream(), cudaStreamCaptureModeRelaxed));
+     }
+ 
++    optrace::rec * optrace_call = optrace::begin(!cuda_graph_update_required, cuda_ctx->stream(), "CALL", "",
++                                                 cgraph->n_nodes, use_cuda_graph, cuda_graph_update_required);
+     ggml_cuda_graph_evaluate_and_capture(cuda_ctx, cgraph, use_cuda_graph, cuda_graph_update_required, graph_key);
++    optrace::end(optrace_call, cuda_ctx->stream());
+ 
+     return GGML_STATUS_SUCCESS;
+ }

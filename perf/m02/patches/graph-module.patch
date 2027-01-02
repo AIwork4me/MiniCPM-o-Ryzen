@@ -1,0 +1,82 @@
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index c20ef0f..94ee069 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -3267,6 +3267,9 @@ static void ggml_backend_cuda_synchronize(ggml_backend_t backend) {
+ static std::atomic<uint64_t> g_gs_capture{0}, g_gs_replay{0}, g_gs_eager{0}, g_gs_warmup{0}, g_gs_disabled{0};
+ static std::atomic<uint64_t> g_gs_incompat_split{0}, g_gs_incompat_mmulid{0};
+ enum { GS_CAPTURE = 0, GS_REPLAY, GS_EAGER, GS_WARMUP, GS_DISABLED, GS_INCOMPAT_SPLIT, GS_INCOMPAT_MMULID, GS_N };
++// M02 graph-module: a thread that set this runs every graph eager; other threads keep the default
++// path (set from the omni module threads through "ggml_backend_cuda_set_thread_graph_disable").
++static thread_local bool g_gs_thread_disable{false};
+ 
+ #ifdef USE_CUDA_GRAPH
+ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+@@ -4570,7 +4573,7 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+     const void * graph_key = nullptr;
+ 
+ #ifdef USE_CUDA_GRAPH
+-    if (!cuda_ctx->disable_graphs) {
++    if (!cuda_ctx->disable_graphs && !g_gs_thread_disable) {
+         const bool variant_keys = ggml_cuda_graph_variant_keys.load(std::memory_order_relaxed);
+         graph_key = ggml_cuda_graph_key_for(cuda_ctx, cgraph);
+ 
+@@ -5790,6 +5793,9 @@ static void ggml_backend_cuda_set_disable_graph(ggml_backend_t backend, bool dis
+ 
+ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
+     GGML_UNUSED(reg);
++    if (strcmp(name, "ggml_backend_cuda_set_thread_graph_disable") == 0) {
++        return (void *) +[](bool disable) { g_gs_thread_disable = disable; };
++    }
+     if (strcmp(name, "ggml_backend_cuda_get_graph_counters") == 0) {
+         return (void *) +[](uint64_t * out, int n) {
+             const uint64_t v[] = {g_gs_capture.load(), g_gs_replay.load(), g_gs_eager.load(), g_gs_warmup.load(), g_gs_disabled.load(),
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index 52e8715..e5d2f14 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -6404,6 +6404,20 @@ std::shared_ptr<omni_models> omni_models_load(struct common_params * params,
+     return models;
+ }
+ 
++// M02 graph-module: per-module graph switch, read once per module thread from the environment.
++// OMNI_O5_GRAPH_LLM=0 / OMNI_O5_GRAPH_SPEECH=0 make that thread run every graph eager.
++static void omni_thread_graph_switch(const char * env_key) {
++    const char * e = std::getenv(env_key);
++    if (e && std::atoi(e) == 0) {
++        ggml_backend_reg_t reg = ggml_backend_reg_by_name("CUDA");
++        if (!reg) reg = ggml_backend_reg_by_name("ROCm");  // HIP builds register as GGML_CUDA_NAME = "ROCm"
++        if (!reg) return;
++        using setter_t = void (*)(bool);
++        auto setter = (setter_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cuda_set_thread_graph_disable");
++        if (setter) setter(true);
++    }
++}
++
+ // M02 graph-stats: cumulative outcome counters of the ggml-cuda graph path (capture / replay /
+ // eager / warmup / disabled / incompatible split / incompatible mul_mat_id). Printed per FC unit.
+ static void omni_print_graph_counters() {
+@@ -8804,6 +8818,7 @@ static void merge_wav_files(const std::string& output_dir, int num_chunks) {
+ // TTS Thread Function - Duplex Mode
+ // ==============================================================================
+ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * params) {
++    omni_thread_graph_switch("OMNI_O5_GRAPH_SPEECH");
+     // Optional duplex measurements. Keep both speech models loaded in B and C.
+     const char * bench = std::getenv("OMNI_SPEECH_BENCH");
+     const bool resident_only = bench && !std::strcmp(bench, "B");
+@@ -11563,6 +11578,7 @@ static bool write_o5_t2w_wav(const std::string & path, const std::vector<float>
+ }
+ 
+ static void t2w_thread_func_o5(omni_context * ctx) {
++    omni_thread_graph_switch("OMNI_O5_GRAPH_SPEECH");
+     auto & info = *ctx->t2w_thread_info;
+     auto & session = *ctx->token2wav_session;
+     // FC turns use the turn-start silence prefix; regular duplex uses force flush.
+@@ -14489,6 +14505,7 @@ static bool duplex_do_decode(omni_context * ctx_omni, common_params * params,
+ //
+ // ---------------------------------------------------------------------------
+ static void duplex_llm_thread_func(omni_context * ctx_omni, common_params * params) {
++    omni_thread_graph_switch("OMNI_O5_GRAPH_LLM");
+     print_with_timestamp("Duplex: llm_thread started (strict 1:1 prefill/decode)\n");
+     DuplexPipeline * dup = ctx_omni->duplex;
+     const int hidden_size = llama_n_embd(llama_get_model(ctx_omni->ctx_llama));

@@ -1,0 +1,69 @@
+{
+ "question": "PID 19384 showed 43-58% 'compute' in the gpu_busy_before snapshots of B0-002-chat, B0-002-switch and B0-001-chat: which physical device is that, and does it touch the 8060S measurement?",
+ "method": "read-only counters (Get-Counter GPU Engine / GPU Adapter Memory / GPU Process Memory), PnP inventory, and one sustained NPU workload (Ryzen AI 1.7.1 quicktest model on VitisAIExecutionProvider, 2500 runs = 10.1 s of NPU time) sampled per second by process and adapter LUID",
+ "pid_19384": {
+  "name": "WorkloadsSessionHost.exe",
+  "package": "Microsoft.Windows.Private.Workloads.SessionHost (Windows Workload Manager, inbox)",
+  "started": "2026-12-29 11:27:55 (boot)",
+  "parent": 2508,
+  "adapter_luid": "0x00000000_0x000138e4",
+  "compute_pct_seen": [
+   57.22,
+   58.55,
+   43.0
+  ],
+  "gpu_process_memory": "65 MB shared on 0x138e4, 0 dedicated"
+ },
+ "adapters": {
+  "0x00000000_0x000116f5": {
+   "device": "AMD Radeon(TM) 8060S Graphics (PCI VEN_1002 DEV_1586)",
+   "engines": [
+    "3d",
+    "compute",
+    "copy",
+    "security",
+    "timer",
+    "video"
+   ],
+   "memory": "dedicated 3.7 GB + shared",
+   "role": "the measured GPU (HIP device 0; dwm, ZCode and the engine live here)"
+  },
+  "0x00000000_0x00013802": {
+   "device": "GameViewer Virtual Display Adapter (ROOT\\DISPLAY\u00000)",
+   "engines": [
+    "3d"
+   ],
+   "memory": "0 MB",
+   "role": "virtual display, no compute"
+  },
+  "0x00000000_0x000138e4": {
+   "device": "NPU Compute Accelerator Device (PCI VEN_1022 DEV_17F0, service IpuMcdmDriver)",
+   "engines": [
+    "compute"
+   ],
+   "memory": "shared only (524 MB total, 0 dedicated)",
+   "proof": "sustained VitisAI EP workload: its process peaked at 84.2% compute on this LUID while the 8060S showed only dwm/ZCode 3d 2-3%"
+  }
+ },
+ "seen_in_runs": {
+  "with_19384_in_before_snapshot": [
+   "B0-002-chat",
+   "B0-002-switch",
+   "B0-001-chat"
+  ],
+  "without": [
+   "B0-002-agent",
+   "B0-001-agent",
+   "G01-002-agent",
+   "G04a-002-agent",
+   "G01G04a-002-agent"
+  ]
+ },
+ "verdict": {
+  "same_adapter_as_8060S": false,
+  "effect": "no 8060S compute time is taken; what can couple is shared LPDDR5X bandwidth and the SoC power budget while the NPU is busy at ~50%",
+  "classification": "low-grade contamination on the three runs above (all secondary: chat/switch); the formal agent baseline B0-002-agent and G01-002-agent snapshots were clean",
+  "action": "kept as evidence, results retained and flagged; every run from now on records per-second foreign load by adapter (collect_metrics foreign_pct / other_adapter_pct -> load.json) and a comparison is INVALID when a foreign process takes >= 5% on the 8060S or >= 20% on another adapter"
+ },
+ "not_done": "the process was not stopped (inbox Windows component, not ours); continuous sampling did not exist for the B0 runs, so activity during those windows is unknown"
+}

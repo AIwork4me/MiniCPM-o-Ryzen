@@ -1,0 +1,828 @@
+{
+ "stage": "APM (Whisper-large-v3 encoder 24L d1024 + projector + pool5) per 1 s unit: 104 mel frames -> 50 tokens -> 10 audio tokens; CPU results (C02 ORT, C03 OpenVINO FP32, C04 OpenVINO BF16)",
+ "reference": "HIP APM in the engine: 204-250 ms per unit (B0/G01 [prof] medians), running concurrently with the VPM (encoder wall = max(VPM, APM)); Mac M5 Pro: 15 ms",
+ "load_note": "host was loaded (ASUS OLED screensaver ~3 cores + a Quark quantisation): medians of 5 runs, preliminary until rerun on an idle host",
+ "cached_500_note": "the exported graph bakes the positional offset of chunk 0, so cached=500 rows differ from the streaming reference (cosine 0.87); only cached=0 rows are correctness evidence",
+ "rows": [
+  {
+   "mode": "ort_cpu",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 8.3,
+   "ms": [
+    228.8,
+    201.6,
+    209.9,
+    291.7,
+    230.1
+   ],
+   "median_ms": 228.8,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 3.9,
+   "ms": [
+    177.8,
+    176.5,
+    214.3,
+    256.4,
+    177.1
+   ],
+   "median_ms": 177.8,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 3.3,
+   "ms": [
+    167.8,
+    214.8,
+    410.5,
+    189.0,
+    152.1
+   ],
+   "median_ms": 189.0,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 3.4,
+   "ms": [
+    138.0,
+    270.1,
+    156.3,
+    169.0,
+    173.8
+   ],
+   "median_ms": 169.0,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 4,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 3.4,
+   "ms": [
+    306.1,
+    188.1,
+    179.8,
+    197.2,
+    319.7
+   ],
+   "median_ms": 197.2,
+   "agree": {
+    "cosine_min": 0.870809,
+    "cosine_mean": 0.921021,
+    "relative_l2": 0.433977
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 3.0,
+   "ms": [
+    223.4,
+    127.0,
+    127.1,
+    136.4,
+    150.5
+   ],
+   "median_ms": 136.4,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 8,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 3.0,
+   "ms": [
+    176.4,
+    284.8,
+    149.7,
+    165.9,
+    207.8
+   ],
+   "median_ms": 176.4,
+   "agree": {
+    "cosine_min": 0.870809,
+    "cosine_mean": 0.921021,
+    "relative_l2": 0.433977
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.9,
+   "ms": [
+    322.1,
+    152.9,
+    124.7,
+    135.0,
+    151.0
+   ],
+   "median_ms": 151.0,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 16,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.9,
+   "ms": [
+    231.3,
+    359.8,
+    161.1,
+    145.9,
+    171.5
+   ],
+   "median_ms": 171.5,
+   "agree": {
+    "cosine_min": 0.870809,
+    "cosine_mean": 0.921021,
+    "relative_l2": 0.433977
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    77.0,
+    70.3,
+    76.1,
+    73.6,
+    116.2
+   ],
+   "median_ms": 76.1,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 4,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    117.6,
+    120.2,
+    174.7,
+    179.9,
+    112.4
+   ],
+   "median_ms": 120.2,
+   "agree": {
+    "cosine_min": 0.874884,
+    "cosine_mean": 0.921411,
+    "relative_l2": 0.431536
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    79.2,
+    77.2,
+    76.2,
+    76.8,
+    62.2
+   ],
+   "median_ms": 76.8,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 8,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    89.2,
+    115.2,
+    95.0,
+    167.4,
+    97.8
+   ],
+   "median_ms": 97.8,
+   "agree": {
+    "cosine_min": 0.874884,
+    "cosine_mean": 0.921411,
+    "relative_l2": 0.431536
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.9,
+   "ms": [
+    151.5,
+    65.4,
+    82.6,
+    79.6,
+    102.2
+   ],
+   "median_ms": 82.6,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 16,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.9,
+   "ms": [
+    146.4,
+    134.7,
+    134.5,
+    141.8,
+    183.5
+   ],
+   "median_ms": 141.8,
+   "agree": {
+    "cosine_min": 0.874884,
+    "cosine_mean": 0.921411,
+    "relative_l2": 0.431536
+   }
+  }
+ ],
+ "reading": "OpenVINO BF16: 81-89 ms per 1 s unit at 8-16 threads (100 ms at 2), cosine 0.9998 vs FP32 at cache 0 and 0.9999 at cache 500; FP32 137 ms; ORT CPU 138-258 ms. Not at the 50 ms target; Mac 15 ms. The APM is hidden under the VPM on the GPU today, so H02's gain is GPU time freed for the pipeline, not direct latency. Two runs (host loaded / less loaded) agree within ~15%.",
+ "rows_rerun_corrected_graph": [
+  {
+   "mode": "ort_cpu",
+   "threads": 2,
+   "cached": 0,
+   "load_s": 2.7,
+   "ms": [
+    336.6,
+    231.4,
+    352.2,
+    246.1,
+    248.4,
+    352.3,
+    258.3
+   ],
+   "median_ms": 258.3,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 2,
+   "cached": 500,
+   "load_s": 2.7,
+   "ms": [
+    293.2,
+    430.8,
+    342.9,
+    339.8,
+    480.8,
+    324.0,
+    449.5
+   ],
+   "median_ms": 342.9,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 3.0,
+   "ms": [
+    200.8,
+    317.5,
+    212.8,
+    197.1,
+    193.0,
+    290.7,
+    232.3
+   ],
+   "median_ms": 212.8,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 4,
+   "cached": 500,
+   "load_s": 3.0,
+   "ms": [
+    311.7,
+    272.3,
+    250.1,
+    362.5,
+    270.9,
+    253.4,
+    317.2
+   ],
+   "median_ms": 272.3,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 3.0,
+   "ms": [
+    161.7,
+    213.0,
+    159.3,
+    155.8,
+    256.3,
+    150.8,
+    159.0
+   ],
+   "median_ms": 159.3,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 8,
+   "cached": 500,
+   "load_s": 3.0,
+   "ms": [
+    209.7,
+    251.5,
+    219.9,
+    289.2,
+    204.1,
+    216.3,
+    195.4
+   ],
+   "median_ms": 216.3,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 3.2,
+   "ms": [
+    136.2,
+    134.2,
+    291.6,
+    148.5,
+    141.5,
+    137.8,
+    133.9
+   ],
+   "median_ms": 137.8,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ort_cpu",
+   "threads": 16,
+   "cached": 500,
+   "load_s": 3.2,
+   "ms": [
+    159.6,
+    278.7,
+    326.4,
+    162.8,
+    155.5,
+    167.1,
+    273.7
+   ],
+   "median_ms": 167.1,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 2,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 3.3,
+   "ms": [
+    196.4,
+    207.9,
+    250.3,
+    178.2,
+    173.5,
+    198.1,
+    266.8
+   ],
+   "median_ms": 198.1,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 2,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 3.3,
+   "ms": [
+    268.0,
+    224.6,
+    217.6,
+    329.1,
+    251.8,
+    235.5,
+    243.8
+   ],
+   "median_ms": 243.8,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.8,
+   "ms": [
+    132.9,
+    126.6,
+    259.3,
+    151.5,
+    131.5,
+    149.8,
+    154.8
+   ],
+   "median_ms": 149.8,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 4,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.8,
+   "ms": [
+    211.8,
+    336.5,
+    203.9,
+    174.4,
+    169.1,
+    205.1,
+    316.0
+   ],
+   "median_ms": 205.1,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 3.1,
+   "ms": [
+    113.0,
+    137.2,
+    178.0,
+    143.6,
+    286.3,
+    123.4,
+    117.4
+   ],
+   "median_ms": 137.2,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 8,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 3.1,
+   "ms": [
+    154.9,
+    162.4,
+    172.7,
+    174.2,
+    292.2,
+    164.7,
+    156.6
+   ],
+   "median_ms": 164.7,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 3.4,
+   "ms": [
+    153.5,
+    122.9,
+    144.6,
+    155.9,
+    223.3,
+    175.5,
+    184.0
+   ],
+   "median_ms": 155.9,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 2e-06
+   }
+  },
+  {
+   "mode": "ov_fp32",
+   "threads": 16,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 3.4,
+   "ms": [
+    191.4,
+    194.3,
+    234.1,
+    206.1,
+    178.1,
+    328.6,
+    157.5
+   ],
+   "median_ms": 194.3,
+   "agree": {
+    "cosine_min": 1.0,
+    "cosine_mean": 1.0,
+    "relative_l2": 1e-06
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 2,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    96.1,
+    100.0,
+    97.7,
+    164.8,
+    153.1,
+    102.4,
+    92.7
+   ],
+   "median_ms": 100.0,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 2,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    149.1,
+    130.3,
+    138.9,
+    136.7,
+    145.0,
+    275.3,
+    152.0
+   ],
+   "median_ms": 145.0,
+   "agree": {
+    "cosine_min": 0.999889,
+    "cosine_mean": 0.999927,
+    "relative_l2": 0.012289
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 4,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.8,
+   "ms": [
+    157.8,
+    94.8,
+    77.4,
+    78.4,
+    89.3,
+    95.6,
+    83.7
+   ],
+   "median_ms": 89.3,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 4,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.8,
+   "ms": [
+    105.0,
+    112.8,
+    121.9,
+    109.8,
+    105.0,
+    286.7,
+    121.5
+   ],
+   "median_ms": 112.8,
+   "agree": {
+    "cosine_min": 0.999889,
+    "cosine_mean": 0.999927,
+    "relative_l2": 0.012289
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 8,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    80.9,
+    84.3,
+    159.6,
+    122.7,
+    55.6,
+    64.5,
+    65.0
+   ],
+   "median_ms": 80.9,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 8,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 2.7,
+   "ms": [
+    231.6,
+    125.5,
+    92.3,
+    113.6,
+    127.4,
+    105.0,
+    91.3
+   ],
+   "median_ms": 113.6,
+   "agree": {
+    "cosine_min": 0.999889,
+    "cosine_mean": 0.999927,
+    "relative_l2": 0.012289
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 16,
+   "cached": 0,
+   "load_s": 0.2,
+   "compile_s": 3.0,
+   "ms": [
+    88.7,
+    81.4,
+    96.2,
+    233.0,
+    90.7,
+    75.4,
+    74.0
+   ],
+   "median_ms": 88.7,
+   "agree": {
+    "cosine_min": 0.999789,
+    "cosine_mean": 0.999852,
+    "relative_l2": 0.017955
+   }
+  },
+  {
+   "mode": "ov_bf16",
+   "threads": 16,
+   "cached": 500,
+   "load_s": 0.2,
+   "compile_s": 3.0,
+   "ms": [
+    119.7,
+    107.2,
+    129.8,
+    119.7,
+    130.3,
+    131.8,
+    234.6
+   ],
+   "median_ms": 129.8,
+   "agree": {
+    "cosine_min": 0.999889,
+    "cosine_mean": 0.999927,
+    "relative_l2": 0.012289
+   }
+  }
+ ]
+}

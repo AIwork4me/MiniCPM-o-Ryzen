@@ -1,0 +1,101 @@
+[
+ {
+  "run": "1798885287544979700-T03v2-002-chat",
+  "ok": true,
+  "sessions": [
+   {
+    "session": "00-chat",
+    "warm": true,
+    "inputs": 19,
+    "units_with_audio": 11,
+    "done_turns": 12,
+    "errors": [],
+    "answered": 19,
+    "listen": 7,
+    "echo_ms": {
+     "n": 19,
+     "p50": 3713,
+     "p95": 9061,
+     "p50_linear": 3713,
+     "p95_linear": 8435.499999999998,
+     "quantile": "nearest_rank"
+    },
+    "backlog_max": 6,
+    "backlog_slope_per_min": 5.888,
+    "backlog_first_min": 6,
+    "backlog_last_min": 6,
+    "engine_service_ms": {
+     "n": 19,
+     "mean": 1380.6,
+     "p50": 1480.85,
+     "p95": 1881.82
+    },
+    "init_sha256": "5add54ddbe9d7218415ebb32826bbe243e20943a8230fa9c2ef7a61fc7e3893e",
+    "truncated": false,
+    "ok": true
+   },
+   {
+    "session": "01-chat",
+    "warm": false,
+    "inputs": 19,
+    "units_with_audio": 12,
+    "done_turns": 12,
+    "errors": [],
+    "answered": 19,
+    "listen": 7,
+    "echo_ms": {
+     "n": 19,
+     "p50": 2444,
+     "p95": 6363,
+     "p50_linear": 2444,
+     "p95_linear": 5803.199999999999,
+     "quantile": "nearest_rank"
+    },
+    "backlog_max": 4,
+    "backlog_slope_per_min": 13.895,
+    "backlog_first_min": 4,
+    "backlog_last_min": 4,
+    "engine_service_ms": {
+     "n": 19,
+     "mean": 1231.4,
+     "p50": 1226.95,
+     "p95": 1640.44
+    },
+    "init_sha256": "5add54ddbe9d7218415ebb32826bbe243e20943a8230fa9c2ef7a61fc7e3893e",
+    "truncated": false,
+    "ok": true
+   },
+   {
+    "session": "02-chat",
+    "warm": false,
+    "inputs": 19,
+    "units_with_audio": 10,
+    "done_turns": 13,
+    "errors": [],
+    "answered": 19,
+    "listen": 6,
+    "echo_ms": {
+     "n": 19,
+     "p50": 2435,
+     "p95": 7906,
+     "p50_linear": 2435,
+     "p95_linear": 7220.199999999998,
+     "quantile": "nearest_rank"
+    },
+    "backlog_max": 5,
+    "backlog_slope_per_min": 15.579,
+    "backlog_first_min": 5,
+    "backlog_last_min": 5,
+    "engine_service_ms": {
+     "n": 19,
+     "mean": 1312.7,
+     "p50": 1345.09,
+     "p95": 1745.67
+    },
+    "init_sha256": "5add54ddbe9d7218415ebb32826bbe243e20943a8230fa9c2ef7a61fc7e3893e",
+    "truncated": false,
+    "ok": true
+   }
+  ]
+ }
+]

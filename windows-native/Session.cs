@@ -19,15 +19,18 @@ internal sealed class Session : IDisposable {
     bool sending, closed, ending;
     int seq;
     internal bool Video { get; private set; }
+    // Video Agent (fc=true) keeps tool calling and the one-in-flight ACK gate; Video Chat (fc=false)
+    // is plain duplex: the adapter sends no tools and bypasses the gate.
+    internal bool Fc { get; private set; }
 
-    internal Session(bool video,Action<Dictionary<string,object>> frame, Action<string> failure) {
-        Video=video; onEvent=frame; onFailure=failure;
+    internal Session(bool video,bool fc,Action<Dictionary<string,object>> frame, Action<string> failure) {
+        Video=video; Fc=fc; onEvent=frame; onFailure=failure;
         socket.Options.Proxy=null;
         socket.Options.KeepAliveInterval=TimeSpan.FromSeconds(15);
     }
-    internal static object Init(bool video) {
+    internal static object Init(bool video,bool fc) {
         return new {type="session.start",options=new {surface="desktop",muteOnConnect=false,
-            video=video,fc=true,locale="zh-CN",shareFullTextWithBackground=false}};
+            video=video,fc=fc,locale="zh-CN",shareFullTextWithBackground=false}};
     }
     internal static object Pcm(byte[] data,int index) {
         return new {type="audio.chunk",seq=index,pcm16=Convert.ToBase64String(data)};
@@ -40,7 +43,7 @@ internal sealed class Session : IDisposable {
             await socket.ConnectAsync(new Uri(Endpoint),life.Token);
             if(closed || ending)return;
             life.CancelAfter(Timeout.Infinite);
-            Send(Init(Video));
+            Send(Init(Video,Fc));
             var block=new byte[32768];
             while(!closed && !ending) {
                 using(var data=new MemoryStream()) {
@@ -59,8 +62,10 @@ internal sealed class Session : IDisposable {
         } catch(Exception ex) { Fail(ex); }
     }
 
-    internal void Audio(byte[] pcm,string jpeg) {
-        if(Video && seq%25==0 && jpeg!=null)Send(new {type="video.frame",source="screen",jpeg=jpeg});
+    // One video frame per second of audio (25 chunks of 40 ms): the cadence of the replay fixtures
+    // and the Desktop composer. source "camera" for the native camera, "screen" for the teaching card.
+    internal void Audio(byte[] pcm,string jpeg,string source) {
+        if(Video && seq%25==0 && jpeg!=null)Send(new {type="video.frame",source=source,jpeg=jpeg});
         Send(Pcm(pcm,seq++));
     }
     internal void Control(string action) { Send(new { type="control",action=action }); }

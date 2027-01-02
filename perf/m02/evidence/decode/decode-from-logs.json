@@ -1,0 +1,177 @@
+{
+ "method": "Decode cost of the engine from its own [prof] lines, without new GPU work.\n\n    python perf/m02/decode/decode_from_logs.py <run-folder> [...] [--skip 19] [--json out.json]\n\nThe spoken segment prints `llm decode (fc spoken) n_past=A->B tokens=N ms=X`. X contains the MoE\nprefill of the same unit, which the asynchronous HIP queue only drains when the first token is\nsampled (see docs/performance/M02_P0_MEASUREMENT.md §2), so X = prefill_drain + decode_ms_per_token\n* N is fitted by least squares over the measured sessions: the slope is the steady-state decode\ncost per spoken token, the intercept the prefill drain. Non-spoken segments are grouped by their\n(tokens, steps) signature and reported as medians, because their step count varies.\n",
+ "rows": [
+  {
+   "run": "1798822315115174000-B0-002-agent",
+   "spoken_segments": 57,
+   "spoken_tokens_per_unit": 6.32,
+   "decode_ms_per_token": 75.2,
+   "prefill_drain_ms": 1052,
+   "non_spoken_ms_median": 509,
+   "non_spoken_groups": [
+    {
+     "tokens": 3,
+     "steps": 1,
+     "n_past_delta": 3,
+     "median_ms": 306,
+     "n": 42
+    },
+    {
+     "tokens": 18,
+     "steps": 16,
+     "n_past_delta": 18,
+     "median_ms": 1715,
+     "n": 6
+    },
+    {
+     "tokens": 28,
+     "steps": 25,
+     "n_past_delta": 28,
+     "median_ms": 2585,
+     "n": 6
+    },
+    {
+     "tokens": 43,
+     "steps": 41,
+     "n_past_delta": 43,
+     "median_ms": 3394,
+     "n": 3
+    }
+   ],
+   "per_unit_ms": {
+    "prefill": 1052,
+    "spoken_decode": 475,
+    "non_spoken_decode": 509
+   }
+  },
+  {
+   "run": "1798824408770931000-G01-002-agent",
+   "spoken_segments": 57,
+   "spoken_tokens_per_unit": 6.16,
+   "decode_ms_per_token": 78.0,
+   "prefill_drain_ms": 626,
+   "non_spoken_ms_median": 274,
+   "non_spoken_groups": [
+    {
+     "tokens": 3,
+     "steps": 1,
+     "n_past_delta": 3,
+     "median_ms": 264,
+     "n": 42
+    },
+    {
+     "tokens": 18,
+     "steps": 16,
+     "n_past_delta": 18,
+     "median_ms": 1625,
+     "n": 6
+    },
+    {
+     "tokens": 28,
+     "steps": 25,
+     "n_past_delta": 28,
+     "median_ms": 2375,
+     "n": 6
+    },
+    {
+     "tokens": 43,
+     "steps": 41,
+     "n_past_delta": 43,
+     "median_ms": 3348,
+     "n": 3
+    }
+   ],
+   "per_unit_ms": {
+    "prefill": 626,
+    "spoken_decode": 480,
+    "non_spoken_decode": 274
+   }
+  },
+  {
+   "run": "1798825881194149700-G04a-002-agent",
+   "spoken_segments": 57,
+   "spoken_tokens_per_unit": 6.32,
+   "decode_ms_per_token": 104.8,
+   "prefill_drain_ms": 900,
+   "non_spoken_ms_median": 366,
+   "non_spoken_groups": [
+    {
+     "tokens": 3,
+     "steps": 1,
+     "n_past_delta": 3,
+     "median_ms": 297,
+     "n": 42
+    },
+    {
+     "tokens": 18,
+     "steps": 16,
+     "n_past_delta": 18,
+     "median_ms": 1877,
+     "n": 6
+    },
+    {
+     "tokens": 28,
+     "steps": 25,
+     "n_past_delta": 28,
+     "median_ms": 2753,
+     "n": 6
+    },
+    {
+     "tokens": 43,
+     "steps": 41,
+     "n_past_delta": 43,
+     "median_ms": 3997,
+     "n": 3
+    }
+   ],
+   "per_unit_ms": {
+    "prefill": 900,
+    "spoken_decode": 662,
+    "non_spoken_decode": 366
+   }
+  },
+  {
+   "run": "1798826211577730000-G01G04a-002-agent",
+   "spoken_segments": 57,
+   "spoken_tokens_per_unit": 6.16,
+   "decode_ms_per_token": 88.9,
+   "prefill_drain_ms": 619,
+   "non_spoken_ms_median": 286,
+   "non_spoken_groups": [
+    {
+     "tokens": 3,
+     "steps": 1,
+     "n_past_delta": 3,
+     "median_ms": 272,
+     "n": 42
+    },
+    {
+     "tokens": 18,
+     "steps": 16,
+     "n_past_delta": 18,
+     "median_ms": 1844,
+     "n": 6
+    },
+    {
+     "tokens": 28,
+     "steps": 25,
+     "n_past_delta": 28,
+     "median_ms": 2761,
+     "n": 6
+    },
+    {
+     "tokens": 43,
+     "steps": 41,
+     "n_past_delta": 43,
+     "median_ms": 3735,
+     "n": 3
+    }
+   ],
+   "per_unit_ms": {
+    "prefill": 619,
+    "spoken_decode": 548,
+    "non_spoken_decode": 286
+   }
+  }
+ ]
+}

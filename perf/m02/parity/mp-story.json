@@ -1,0 +1,93 @@
+{
+ "id": "mp-story",
+ "mac_session": "story-fc",
+ "title": "MAC_PARITY story-fc: 请慢慢讲一个关于大海和星星的长故事。…",
+ "max_slice_nums": 2,
+ "segments": [
+  {
+   "kind": "text",
+   "text": "你处于双工 Agent 模式，时间轴按一秒一个的 unit 组织。你在 user_video_slot 中接收当前 unit 的一帧用户视频画面。你在 user_audio_slot 中接收当前 unit 的用户语音。若你需要说话，则在 ai_spoken_slot 中作出 speak 决策并生成当前 unit 要说的文本；否则作出 listen 决策。你可以在 ai_non_spoken_slot 中生成 think 或 tool_call 内容；若无额外动作，则作出 no_action 决策。你在 input_event_slot 中接收工具返回结果或其他独立事件信息。\n"
+  },
+  {
+   "kind": "text",
+   "text": "你是一个本地实时语音助手。用简洁自然的中文交流，允许用户随时打断。需要知道当前日期或时间时，一定调用 get_current_time。涉及计算时，一定调用 calculator。拿到工具返回结果后，再准确地告诉用户。"
+  }
+ ],
+ "tools": [
+  {
+   "type": "function",
+   "function": {
+    "name": "get_current_time",
+    "description": "查询此电脑所在时区的当前日期和时间。用户询问现在几点、日期或星期时调用。",
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "required": []
+    }
+   }
+  },
+  {
+   "type": "function",
+   "function": {
+    "name": "calculator",
+    "description": "计算四则运算，用户需要计算时调用。支持括号、正负数、小数和 + - * /，例如 (12 + 5) * 3。",
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "expression": {
+       "type": "string",
+       "description": "纯数字四则运算表达式"
+      }
+     },
+     "required": [
+      "expression"
+     ]
+    }
+   }
+  }
+ ],
+ "plainSystemPrompt": "Streaming Omni Conversation.",
+ "frames": 20,
+ "frame_plan": [
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg",
+  "card.jpg"
+ ],
+ "image_sha256": {
+  "card.jpg": "e09482015b81f46001292f3ff3ed90ebb0bf9d1d218cb6e72ca0174a476e28e4",
+  "signal.jpg": "fcd2f4eb9a696294d559f578a80b83de8066b02fb5bfb7501843750018d8ee7f"
+ },
+ "spans": [
+  {
+   "text": "请慢慢讲一个关于大海和星星的长故事。",
+   "start_s": 0.20625,
+   "end_s": 3.81125
+  },
+  {
+   "text": "停一下，不讲故事了。请只说，收到。",
+   "start_s": 8.2,
+   "end_s": 11.8845,
+   "interrupt": true
+  }
+ ],
+ "mac_input_sha256": "24f0f1088560e305f4dc84fa74dff3893bf42351601d9a9477054c2f013abcd5",
+ "audio_approx": true,
+ "source": "Anionex/mac-inference-recipes de75227 benchmarks/sessions.json + casebook.py + results/m5-pro-48gb/measurements.json"
+}

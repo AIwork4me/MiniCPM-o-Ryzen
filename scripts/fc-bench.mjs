@@ -7,18 +7,37 @@ import {readWork,root} from './board.mjs';
 import {scenes} from './scenes.mjs';
 import {assertCreated} from './probe.mjs';
 
+// Numeric stage fields copied from response.unit.metrics (null when the engine did not report
+// them). The metrics-v2 engine (M02.2) adds prefill_ms, spoken_ms, non_spoken_ms, n_tokens,
+// vpm_ms, apm_ms, enc_wall_ms and queue_depth; t2w_complete / t2w_release pass through as
+// they are (a boolean and a word: how the unit's vocoder total was released).
 const fields=['wall_clock_ms','queue_wait_ms','prefill_submit_ms','generate_ms','cost_llm_ms',
-  'cost_tts_prep_ms','cost_tts_ms','cost_token2wav_ms','vision_tokens','kv_cache_length','non_spoken_steps'];
+  'cost_tts_prep_ms','cost_tts_ms','cost_token2wav_ms','vision_tokens','kv_cache_length','non_spoken_steps',
+  'prefill_ms','spoken_ms','non_spoken_ms','n_tokens','vpm_ms','apm_ms','enc_wall_ms','queue_depth','t2w_events'];
+const passthrough=['t2w_complete','t2w_release'];
 const ms=x=>Math.round(x*1000)/1000;
 
-export function dist(xs) {
+// Quantile definitions. "linear" (numpy default, R type 7) is the formal one on every platform and
+// the one the Mac reference uses; "nearest_rank" is what every client summary before 2027-01-02 used.
+export function quantile(xs,q,method='linear') {
   const values=xs.filter(Number.isFinite).sort((a,b)=>a-b);
-  const at=q=>values[Math.ceil(q*values.length)-1]??null;
-  return {n:values.length,p50:at(.5),p95:at(.95)};
+  if(!values.length)return null;
+  if(method==='nearest_rank')return values[Math.max(0,Math.ceil(q*values.length)-1)];  // the client's historical definition (ceil(q*n)-1)
+  const h=(values.length-1)*q,lo=Math.floor(h),hi=Math.min(lo+1,values.length-1);
+  return values[lo]+(values[hi]-values[lo])*(h-lo);
+}
+export function dist(xs) {
+  const values=xs.filter(Number.isFinite);
+  return {n:values.length,p50:quantile(xs,.5,'nearest_rank'),p95:quantile(xs,.95,'nearest_rank'),
+    p50_linear:quantile(xs,.5),p95_linear:quantile(xs,.95),quantile:'nearest_rank'};
 }
 
 export function startTrace(work,manifest) {
   const rows=new Map(), units=new Map(), calls=new Map();
+  // A manifest names one tool; a parity scene passes `tools` (OpenAI-style function definitions),
+  // each handled by the scene registry entry of the same name.
+  const allowed=new Set((manifest.tools||[]).map(t=>t.function?.name??t.name).filter(Boolean));
+  if(manifest.name)allowed.add(manifest.name);
   const issues=[], audio=[];
   let state, firstSend;
   function sent(input,now,scheduled) {
@@ -48,7 +67,8 @@ export function startTrace(work,manifest) {
       const row=rows.get(e.input_id);
       if(!row)throw Error('bad metrics mapping');
       if(row.unit!==undefined && row.unit!==idx)issues.push('metrics_unit_index_mismatch');
-      row.metrics=Object.fromEntries(fields.map(k=>[k, Number.isFinite(e[k]) && e[k]>=0? e[k]:null]));
+      row.metrics={...Object.fromEntries(fields.map(k=>[k, Number.isFinite(e[k]) && e[k]>=0? e[k]:null])),
+        ...Object.fromEntries(passthrough.filter(k=>k in e).map(k=>[k,e[k]]))};
     } else if(['response.spoken.delta','response.spoken.delta.audio'].includes(e.type) && e.audio) {
       const row=units.get(idx);
       const pcm=Buffer.from(e.audio,'base64');
@@ -65,13 +85,15 @@ export function startTrace(work,manifest) {
     } else if(e.type==='response.tool_call.done') {
       const id=e.tool_call_id;
       if(!id || calls.has(id))throw Error('bad tool id');
-      const c={unit:idx,received_ms:now,ok:false,ack_ms:null};
+      const c={unit:idx,name:e.call.name,received_ms:now,ok:false,ack_ms:null};
       calls.set(id,c);
       let content='Invalid tool or arguments';
       try {
-        if(e.error || e.call?.name!==manifest.name || !e.call.arguments)throw Error();
+        if(e.error || !allowed.has(e.call?.name) || !e.call.arguments)throw Error();
         const args=typeof e.call.arguments==='string'?JSON.parse(e.call.arguments):e.call.arguments;
-        const result=scenes[work.tool](state,args);
+        const handler=scenes[e.call.name]??scenes[work.tool];
+        if(!handler)throw Error('no scene for '+e.call.name);
+        const result=handler(state,args);
         state=result.state;
         c.ok=true;
         c.args=args;

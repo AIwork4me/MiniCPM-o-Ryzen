@@ -1,0 +1,311 @@
+{
+ "mode": "agent",
+ "label": "GS-T03-vs-T03v2",
+ "quantile": "linear",
+ "evidence": "INVALID",
+ "caps": [],
+ "baseline": [
+  "1798868953091755800-T03v2-002-agent"
+ ],
+ "candidate": [
+  "1798883301294827900-GS-T03-002-agent"
+ ],
+ "schedule": "blocked",
+ "processes": {
+  "baseline": 1,
+  "candidate": 1,
+  "sessions_per_process": {
+   "baseline": [
+    3
+   ],
+   "candidate": [
+    3
+   ]
+  }
+ },
+ "pairing": {
+  "mode": "agent",
+  "mismatches": [
+   "bench_sha256: 1798883301294827900-GS-T03-002-agent=09eb744dfc8f28b23c2c5c9744e63f79abb0b34b50b4a... vs 1798868953091755800-T03v2-002-agent=87f4b67ea06352d7d6bdec29839a88a61ec09912bce1d..."
+  ],
+  "warnings": [],
+  "downgraded": [],
+  "pairs": [],
+  "failed": [],
+  "ok": false,
+  "schedule": "blocked",
+  "processes": {
+   "baseline": 1,
+   "candidate": 1,
+   "sessions_per_process": {
+    "baseline": [
+     3
+    ],
+    "candidate": [
+     3
+    ]
+   }
+  },
+  "variable": {
+   "baseline": {
+    "exe_sha256": "7294b59d8c419267ed48e201e235926a50d94fe0b3e8fe978bcdda938a6a4ba8",
+    "engine_dirty_sha256": "c7760bd7d17bcec4aeff7d4ca5139d4effb9aa4a112f8e637fcd0a7b184b8d8c",
+    "engine_commit": "de250a94fbeb31711891e702b12963002bf676a7"
+   },
+   "candidate": {
+    "exe_sha256": "cec8ef973bc6e73ae536c785a1973849784f2dee111b35704baf4032a8b9b1c2",
+    "engine_dirty_sha256": "c468f33e768cc62cd53f7090f27466d86043479014be0c9c44b3f78e4d7fb291",
+    "engine_commit": "de250a94fbeb31711891e702b12963002bf676a7"
+   }
+  }
+ },
+ "load": {
+  "1798868953091755800-T03v2-002-agent": {
+   "any": false,
+   "checks": {
+    "monitoring_complete": true,
+    "load_clean": true,
+    "timing_run": true,
+    "no_build_overlap": true,
+    "all_planned_sessions_completed": true,
+    "stage_completed": true,
+    "validate_metrics": true
+   },
+   "functional_only": false
+  },
+  "1798883301294827900-GS-T03-002-agent": {
+   "any": false,
+   "checks": {
+    "monitoring_complete": true,
+    "load_clean": true,
+    "timing_run": true,
+    "no_build_overlap": true,
+    "all_planned_sessions_completed": true,
+    "stage_completed": true,
+    "validate_metrics": true
+   },
+   "functional_only": false
+  }
+ },
+ "verdicts": {
+  "1798868953091755800-T03v2-002-agent": {
+   "checks": {
+    "monitoring_complete": true,
+    "load_clean": true,
+    "timing_run": true,
+    "no_build_overlap": true,
+    "all_planned_sessions_completed": true,
+    "stage_completed": true,
+    "validate_metrics": true
+   },
+   "downgraded": [],
+   "planned": 3,
+   "completed": 3
+  },
+  "1798883301294827900-GS-T03-002-agent": {
+   "checks": {
+    "monitoring_complete": true,
+    "load_clean": true,
+    "timing_run": true,
+    "no_build_overlap": true,
+    "all_planned_sessions_completed": true,
+    "stage_completed": true,
+    "validate_metrics": true
+   },
+   "downgraded": [],
+   "planned": 3,
+   "completed": 3
+  }
+ },
+ "sessions": {
+  "baseline": 3,
+  "candidate": 3
+ },
+ "metrics": {
+  "commit_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 12173.7,
+    "p50": 13168.1,
+    "p90": 23634.0,
+    "p95": 24624.0,
+    "p99": 25342.3,
+    "min": 1180.4,
+    "max": 25682.1,
+    "sd": 8221.6,
+    "ci95": [
+     10039.3,
+     14308.1
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 57,
+    "mean": 12005.2,
+    "p50": 13191.5,
+    "p90": 23005.3,
+    "p95": 23925.7,
+    "p99": 24767.5,
+    "min": 1190.3,
+    "max": 24776.5,
+    "sd": 8029.6,
+    "ci95": [
+     9920.7,
+     14089.8
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  },
+  "start_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 10291.0,
+    "p50": 8560.9,
+    "p90": 21996.9,
+    "p95": 23053.6,
+    "p99": 23785.4,
+    "min": 309.2,
+    "max": 24075.1,
+    "sd": 8017.1,
+    "ci95": [
+     8209.7,
+     12372.3
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 57,
+    "mean": 10150.6,
+    "p50": 8808.5,
+    "p90": 21578.8,
+    "p95": 22371.6,
+    "p99": 23132.2,
+    "min": 325.6,
+    "max": 23308.9,
+    "sd": 7820.0,
+    "ci95": [
+     8120.5,
+     12180.7
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  },
+  "wall_clock_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 2268.4,
+    "p50": 2016.6,
+    "p90": 3745.7,
+    "p95": 4545.8,
+    "p99": 5045.3,
+    "min": 1151.0,
+    "max": 5079.4,
+    "sd": 1049.9,
+    "ci95": [
+     1995.9,
+     2541.0
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 57,
+    "mean": 2248.0,
+    "p50": 2030.8,
+    "p90": 3731.9,
+    "p95": 4528.0,
+    "p99": 5083.9,
+    "min": 1091.5,
+    "max": 5091.1,
+    "sd": 1040.0,
+    "ci95": [
+     1978.0,
+     2518.0
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  },
+  "generate_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 2264.8,
+    "p50": 2013.0,
+    "p90": 3742.3,
+    "p95": 4541.3,
+    "p99": 5041.2,
+    "min": 1148.3,
+    "max": 5075.3,
+    "sd": 1049.7,
+    "ci95": [
+     1992.3,
+     2537.4
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 57,
+    "mean": 2244.9,
+    "p50": 2027.6,
+    "p90": 3728.9,
+    "p95": 4524.9,
+    "p99": 5080.2,
+    "min": 1087.4,
+    "max": 5087.6,
+    "sd": 1040.0,
+    "ci95": [
+     1974.9,
+     2514.9
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  },
+  "signal_ms": {
+   "baseline": {
+    "n": 33,
+    "mean": 16395.3,
+    "p50": 16971.5,
+    "p90": 25405.8,
+    "p95": 25574.5,
+    "p99": 25928.8,
+    "min": 5598.4,
+    "max": 26042.0,
+    "sd": 6779.6,
+    "ci95": [
+     14082.2,
+     18708.5
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 33,
+    "mean": 16334.2,
+    "p50": 17285.4,
+    "p90": 25216.4,
+    "p95": 25324.6,
+    "p99": 25412.4,
+    "min": 5360.4,
+    "max": 25428.3,
+    "sd": 6740.1,
+    "ci95": [
+     14034.5,
+     18633.8
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  }
+ },
+ "correctness": {
+  "baseline": {
+   "tools": 9,
+   "valid": 9
+  },
+  "candidate": {
+   "tools": 9,
+   "valid": 9
+  }
+ }
+}

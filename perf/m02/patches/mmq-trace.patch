@@ -1,0 +1,106 @@
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 393a189..dc22fdb 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -4053,6 +4053,90 @@ static void launch_mul_mat_q(ggml_backend_cuda_context & ctx, const mmq_args & a
+     }
+ }
+ 
++
++// M02 attribution trace: one CSV line per MMQ launch with the real dispatch (tile width, grid,
++// shared memory) and, for MoE, the token histogram read back from expert_bounds. Host side only and
++// gated by GGML_CUDA_MMQ_TRACE=<csv path>; it copies expert_bounds synchronously, so run it with
++// GGML_CUDA_DISABLE_GRAPHS=1 and never take a performance number from a traced process.
++#include <algorithm>
++#include <cstdio>
++#include <cstdlib>
++#include <vector>
++
++static bool mmq_trace_wanted() {
++    static const bool on = [] { const char * p = std::getenv("GGML_CUDA_MMQ_TRACE"); return p && *p; }();
++    return on;
++}
++
++static FILE * mmq_trace_file() {
++    static FILE * f = [] () -> FILE * {
++        const char * p = std::getenv("GGML_CUDA_MMQ_TRACE");
++        if (!p || !*p) {
++            return nullptr;
++        }
++        FILE * out = fopen(p, "a");
++        if (out) {
++            fprintf(out, "type,cc,wmma,mfma,nrows_x,ncols_x,ncols_dst,ncols_y,nrows_dst,nchannels_x,nchannels_y,nsamples_x,nsamples_y,"
++                         "ncols_max,ncols_per_expert,g01_tile_target,mmq_x_max,mmq_x_best,mmq_y,nwarps,warp_size,granularity,nbytes_shared,"
++                         "nty,ntx,ntzw,blocks_total,use_stream_k,expert_bounds,experts_nonempty,tokens_min,tokens_med,tokens_max,"
++                         "tiles_hit_sum,blocks_nonempty\n");
++            fflush(out);
++        }
++        return out;
++    }();
++    return f;
++}
++
++template <ggml_type type>
++static void mmq_trace_record(const mmq_args & args, const int cc, const int warp_size, const int nwarps,
++                             const int mmq_y, const int mmq_x_max, const int mmq_x_best, const bool use_stream_k) {
++    FILE * out = mmq_trace_file();
++    if (!out) {
++        return;
++    }
++    const int nty  = (int) ((args.nrows_x + mmq_y - 1) / mmq_y);
++    const int ntx  = (int) ((args.ncols_max + mmq_x_best - 1) / mmq_x_best);
++    const int ntzw = (int) (args.nchannels_y * args.nsamples_y);
++    int experts_nonempty = 0, tokens_min = 0, tokens_med = 0, tokens_max = 0, tiles_hit_sum = 0;
++    std::vector<int> counts;
++    if (args.expert_bounds != nullptr && args.nsamples_y == 1) {
++        std::vector<int32_t> bounds(args.nchannels_y + 1, -1);
++        if (cudaMemcpy(bounds.data(), args.expert_bounds, bounds.size() * sizeof(int32_t), cudaMemcpyDeviceToHost) == cudaSuccess) {
++            const int ncols = (int) args.ncols_max;
++            for (int64_t z = 0; z < args.nchannels_y; ++z) {
++                const int lo = bounds[z], hi = bounds[z + 1];
++                const int n = hi - lo;
++                counts.push_back(n);
++                if (n > 0) {
++                    experts_nonempty++;
++                    const int first = std::min(lo, ncols) / mmq_x_best;
++                    const int last  = (std::min(hi, ncols) + mmq_x_best - 1) / mmq_x_best;
++                    tiles_hit_sum += std::max(0, last - first);
++                }
++            }
++            std::sort(counts.begin(), counts.end());
++            if (!counts.empty()) {
++                tokens_min = counts.front();
++                tokens_med = counts[counts.size() / 2];
++                tokens_max = counts.back();
++            }
++        }
++    }
++    const int64_t ncols_per_expert = args.nchannels_y > 0 ? (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y : 0;
++    // what G01 (AMD PR 39) would tile over on RDNA3.5; equals ncols_max when the build has no G01
++    const int64_t g01_tile_target = (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc))
++        ? (2 * ncols_per_expert < args.ncols_max ? 2 * ncols_per_expert : args.ncols_max) : args.ncols_max;
++    fprintf(out, "%s,%d,%d,%d,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%d,%d,%d,%d,%d,%d,%zu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
++            ggml_type_name(type), cc, (int) amd_wmma_available(cc), (int) amd_mfma_available(cc),
++            (long long) args.nrows_x, (long long) args.ncols_x, (long long) args.ncols_dst, (long long) args.ncols_y, (long long) args.nrows_dst,
++            (long long) args.nchannels_x, (long long) args.nchannels_y, (long long) args.nsamples_x, (long long) args.nsamples_y,
++            (long long) args.ncols_max, (long long) ncols_per_expert, (long long) g01_tile_target, mmq_x_max, mmq_x_best, mmq_y, nwarps, warp_size,
++            mmq_get_granularity_host(mmq_x_best, cc),
++            (size_t) mmq_get_nbytes_shared<type>(mmq_x_best, mmq_y, cc, warp_size, nwarps),
++            nty, ntx, ntzw, nty * ntx * ntzw, (int) use_stream_k, args.expert_bounds != nullptr, experts_nonempty, tokens_min, tokens_med, tokens_max,
++            tiles_hit_sum, nty * tiles_hit_sum);
++    fflush(out);
++}
+ template <ggml_type type>
+ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream) {
+     const int    id     = ggml_cuda_get_device();
+@@ -4082,6 +4166,10 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+         }
+     }
+ 
++    if (mmq_trace_wanted()) {
++        mmq_trace_record<type>(args, cc, warp_size, nwarps, mmq_y, mmq_x_max, mmq_x_best, args.use_stream_k);
++    }
++
+     switch (mmq_x_best) {
+         case   8:
+             launch_mul_mat_q<type,   8>(ctx, args, stream);

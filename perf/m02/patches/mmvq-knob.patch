@@ -1,0 +1,37 @@
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index ecb6fde..18eeadf 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -244,7 +244,22 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
+ }
+ 
+ // Host function: returns the max batch size for the current arch+type at runtime.
++
++// M02 knob: GGML_M02_MMVQ_OFF=1 sends small-batch MUL_MAT_ID (and plain mul_mat) through MMQ
++// instead of the MMVQ vector kernels, so a decode A/B runs on one binary. RDNA3.5 (gfx1151) uses
++// the RDNA2 MMVQ parameter table here; this switch measures what the other path would give.
++static bool mmq_knob_mmvq_off() {
++    static const bool off = [] {
++        const char * e = std::getenv("GGML_M02_MMVQ_OFF");
++        return e && *e && *e != '0';
++    }();
++    return off;
++}
++
+ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
++    if (mmq_knob_mmvq_off()) {
++        return 0;
++    }
+     // NVIDIA: Volta, Ada Lovelace, and Blackwell always use MMVQ for MUL_MAT_ID.
+     if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
+         if (cc == GGML_CUDA_CC_VOLTA || cc >= GGML_CUDA_CC_ADA_LOVELACE) {
+@@ -278,6 +293,9 @@ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
+ }
+ 
+ bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
++    if (mmq_knob_mmvq_off()) {
++        return false;
++    }
+     if (GGML_CUDA_CC_IS_CDNA(cc)) {
+         if (GGML_CUDA_CC_IS_CDNA1(cc)) {
+             switch (type) {

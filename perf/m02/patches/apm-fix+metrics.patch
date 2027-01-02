@@ -1,0 +1,62 @@
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+index 3e0ee52..fbc2b30 100644
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -249,2 +249,3 @@ struct audition_weights {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+@@ -328,2 +329,3 @@ struct audition_ctx {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+@@ -362,2 +364,21 @@ struct audition_ctx {
+
++// ggml_conv_1d hardcodes an F16 im2col and passes it as the MUL_MAT src0 with
++// the weights as src1. The CPU backend only accepts F32 activations as src1,
++// so F16 conv weights fail the scheduler. Use an F32 im2col and keep the
++// weights as src0 (F16 weights x F32 activations is supported everywhere).
++static ggml_tensor * audition_conv_1d_ph(
++        ggml_context * ctx,
++        ggml_tensor  * weight,
++        ggml_tensor  * input,
++        int            stride,
++        int            dilation) {
++    ggml_tensor * im2col = ggml_im2col(ctx, weight, input, stride, 0, weight->ne[0] / 2, 0, dilation, 0, false, GGML_TYPE_F32);
++    ggml_tensor * result = ggml_mul_mat(
++        ctx,
++        ggml_reshape_2d(ctx, weight, weight->ne[0] * weight->ne[1], weight->ne[2]),
++        ggml_reshape_2d(ctx, im2col, im2col->ne[0], im2col->ne[2] * im2col->ne[1]));
++    result = ggml_cont(ctx, ggml_transpose(ctx, result));
++    return ggml_reshape_3d(ctx, result, im2col->ne[1], weight->ne[2], im2col->ne[2]);
++}
++
+ struct audition_graph {
+@@ -458,3 +479,3 @@ struct audition_graph {
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+@@ -463,3 +484,3 @@ struct audition_graph {
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -2371,5 +2371,4 @@
+             const auto t_prefill_end = std::chrono::steady_clock::now();
+             const double prefill_ms = elapsed_ms(t_prefill_start, t_prefill_end);
+             stamp_progress(); // prefill finished
+-            const int fc_unit_index = octx->fc_unit_index;
+
+@@ -2417,5 +2416,8 @@
+             {
+                 // Per-Unit metrics event on the FC realtime stream.
++                // Prefill only queued work. Read the index after both decodes
++                // completed, before this WS handler can submit the next unit.
++                const int fc_unit_index = octx->fc_unit_index;
+                 const int steps = octx->fc_last_non_spoken_steps.load(std::memory_order_relaxed);
+                 json m;
+                 m["type"] = "response.unit.metrics";

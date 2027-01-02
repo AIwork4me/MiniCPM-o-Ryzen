@@ -1,0 +1,312 @@
+{
+ "mode": "agent",
+ "label": "T02old-nc-vs-T02v2",
+ "quantile": "linear",
+ "evidence": "INVALID",
+ "caps": [],
+ "baseline": [
+  "1798868577525410600-T02v2-002-agent"
+ ],
+ "candidate": [
+  "1798885777211982500-T02old-nc-002-agent"
+ ],
+ "schedule": "blocked",
+ "processes": {
+  "baseline": 1,
+  "candidate": 1,
+  "sessions_per_process": {
+   "baseline": [
+    3
+   ],
+   "candidate": [
+    2
+   ]
+  }
+ },
+ "pairing": {
+  "mode": "agent",
+  "mismatches": [
+   "bench_sha256: 1798885777211982500-T02old-nc-002-agent=09eb744dfc8f28b23c2c5c9744e63f79abb0b34b50b4a... vs 1798868577525410600-T02v2-002-agent=87f4b67ea06352d7d6bdec29839a88a61ec09912bce1d...",
+   "measured session count: baseline 3 vs candidate 2 (no truncation to the shorter side)"
+  ],
+  "warnings": [],
+  "downgraded": [],
+  "pairs": [],
+  "failed": [],
+  "ok": false,
+  "schedule": "blocked",
+  "processes": {
+   "baseline": 1,
+   "candidate": 1,
+   "sessions_per_process": {
+    "baseline": [
+     3
+    ],
+    "candidate": [
+     2
+    ]
+   }
+  },
+  "variable": {
+   "baseline": {
+    "exe_sha256": "4e252feb81664755cfab694ddec2d8bc76d2ed3087c50408b5ae65a4def0663e",
+    "engine_dirty_sha256": "a8fe640d3b9216b970489996d0339e183edb430508ae91087d353de3db0f4247",
+    "engine_commit": "de250a94fbeb31711891e702b12963002bf676a7"
+   },
+   "candidate": {
+    "exe_sha256": "4ddf8a39df0b4dea5b6794c289953ddfa0b1826c6a41355ea8c1bbd9909e1afd",
+    "engine_dirty_sha256": "a7313af921fba8a975984c2a31654813e7a9c5c10adec3f77c1890dd00e11751",
+    "engine_commit": "de250a94fbeb31711891e702b12963002bf676a7"
+   }
+  }
+ },
+ "load": {
+  "1798868577525410600-T02v2-002-agent": {
+   "any": false,
+   "checks": {
+    "monitoring_complete": true,
+    "load_clean": true,
+    "timing_run": true,
+    "no_build_overlap": true,
+    "all_planned_sessions_completed": true,
+    "stage_completed": true,
+    "validate_metrics": true
+   },
+   "functional_only": false
+  },
+  "1798885777211982500-T02old-nc-002-agent": {
+   "any": false,
+   "checks": {
+    "monitoring_complete": true,
+    "load_clean": true,
+    "timing_run": true,
+    "no_build_overlap": true,
+    "all_planned_sessions_completed": true,
+    "stage_completed": true,
+    "validate_metrics": true
+   },
+   "functional_only": false
+  }
+ },
+ "verdicts": {
+  "1798868577525410600-T02v2-002-agent": {
+   "checks": {
+    "monitoring_complete": true,
+    "load_clean": true,
+    "timing_run": true,
+    "no_build_overlap": true,
+    "all_planned_sessions_completed": true,
+    "stage_completed": true,
+    "validate_metrics": true
+   },
+   "downgraded": [],
+   "planned": 3,
+   "completed": 3
+  },
+  "1798885777211982500-T02old-nc-002-agent": {
+   "checks": {
+    "monitoring_complete": true,
+    "load_clean": true,
+    "timing_run": true,
+    "no_build_overlap": true,
+    "all_planned_sessions_completed": true,
+    "stage_completed": true,
+    "validate_metrics": true
+   },
+   "downgraded": [],
+   "planned": 2,
+   "completed": 2
+  }
+ },
+ "sessions": {
+  "baseline": 3,
+  "candidate": 2
+ },
+ "metrics": {
+  "commit_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 16762.9,
+    "p50": 17641.4,
+    "p90": 31916.4,
+    "p95": 33235.4,
+    "p99": 34496.2,
+    "min": 1589.0,
+    "max": 34672.8,
+    "sd": 10859.6,
+    "ci95": [
+     13943.7,
+     19582.2
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 38,
+    "mean": 15559.0,
+    "p50": 16267.9,
+    "p90": 29440.6,
+    "p95": 30596.6,
+    "p99": 31801.8,
+    "min": 1534.6,
+    "max": 31875.4,
+    "sd": 10069.9,
+    "ci95": [
+     12357.3,
+     18760.8
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  },
+  "start_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 14392.1,
+    "p50": 12569.2,
+    "p90": 29779.0,
+    "p95": 31161.8,
+    "p99": 32297.4,
+    "min": 309.6,
+    "max": 32476.2,
+    "sd": 10601.7,
+    "ci95": [
+     11639.8,
+     17144.4
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 38,
+    "mean": 13313.6,
+    "p50": 11803.1,
+    "p90": 27545.8,
+    "p95": 28841.8,
+    "p99": 29869.0,
+    "min": 311.9,
+    "max": 30045.9,
+    "sd": 9846.6,
+    "ci95": [
+     10182.8,
+     16444.3
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  },
+  "wall_clock_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 2754.5,
+    "p50": 2498.3,
+    "p90": 4379.3,
+    "p95": 5327.9,
+    "p99": 5541.4,
+    "min": 1585.4,
+    "max": 5568.8,
+    "sd": 1096.0,
+    "ci95": [
+     2470.0,
+     3039.0
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 38,
+    "mean": 2617.7,
+    "p50": 2363.0,
+    "p90": 4070.1,
+    "p95": 4922.7,
+    "p99": 5046.3,
+    "min": 1530.1,
+    "max": 5092.4,
+    "sd": 1005.5,
+    "ci95": [
+     2298.0,
+     2937.4
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  },
+  "generate_ms": {
+   "baseline": {
+    "n": 57,
+    "mean": 2750.9,
+    "p50": 2494.4,
+    "p90": 4375.3,
+    "p95": 5323.9,
+    "p99": 5537.4,
+    "min": 1581.8,
+    "max": 5564.7,
+    "sd": 1095.9,
+    "ci95": [
+     2466.4,
+     3035.4
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 38,
+    "mean": 2611.6,
+    "p50": 2359.0,
+    "p90": 4066.5,
+    "p95": 4844.6,
+    "p99": 5042.3,
+    "min": 1526.1,
+    "max": 5088.6,
+    "sd": 1000.2,
+    "ci95": [
+     2293.6,
+     2929.6
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  },
+  "signal_ms": {
+   "baseline": {
+    "n": 33,
+    "mean": 22352.2,
+    "p50": 22896.3,
+    "p90": 33746.4,
+    "p95": 34703.4,
+    "p99": 34893.2,
+    "min": 8346.3,
+    "max": 34940.3,
+    "sd": 8755.0,
+    "ci95": [
+     19365.0,
+     25339.3
+    ],
+    "quantile": "linear"
+   },
+   "candidate": {
+    "n": 23,
+    "mean": 21265.8,
+    "p50": 21538.4,
+    "p90": 32135.6,
+    "p95": 32440.2,
+    "p99": 32497.4,
+    "min": 7896.8,
+    "max": 32507.3,
+    "sd": 8253.2,
+    "ci95": [
+     17892.8,
+     24638.8
+    ],
+    "quantile": "linear"
+   },
+   "paired": null
+  }
+ },
+ "correctness": {
+  "baseline": {
+   "tools": 9,
+   "valid": 9
+  },
+  "candidate": {
+   "tools": 6,
+   "valid": 6
+  }
+ }
+}

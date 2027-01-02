@@ -1,0 +1,85 @@
+{
+ "run": "1798828052431851200-T02-002-agent",
+ "engine_pid": 59140,
+ "verdict": "INVALID: OLED Care Screensaver.scr started 02:26:11 and ran throughout (CPU ~2.8 cores + 8060S 3D engine); generate P50 3164 ms vs T01 2695-2753 ms is contamination, not the metrics fix",
+ "load": {
+  "samples": 37,
+  "foreign_same_adapter_pct": {
+   "median": 12.01,
+   "max": 16.83,
+   "samples_ge_threshold": 37
+  },
+  "other_adapter_pct": {
+   "median": 0.0,
+   "max": 0.0,
+   "samples_ge_threshold": 0
+  },
+  "cpu_total_pct": {
+   "median": 30.0,
+   "p95": 60.0
+  },
+  "cpu_engine_pct": {
+   "median": 4.1,
+   "p95": 6.1
+  },
+  "gpu_engine_pct": {
+   "median": 88.3,
+   "p95": 195.9
+  },
+  "contaminated": true,
+  "foreign_processes": [
+   {
+    "pid": "70636",
+    "adapter": "0x00000000_0x000116f5",
+    "engines": [
+     "3d"
+    ],
+    "max_pct": 10.1,
+    "samples": 37,
+    "same_adapter_as_engine": true,
+    "name": "OLED Care Screensaver.scr",
+    "started": "/Date(1798827971399)/",
+    "command": "\"C:\\Windows\\ASUS\\ScreenSaver\\OLED Care Screensaver.scr\" /s"
+   },
+   {
+    "pid": "4",
+    "adapter": "0x00000000_0x000116f5",
+    "engines": [
+     "copy"
+    ],
+    "max_pct": 6.8,
+    "samples": 7,
+    "same_adapter_as_engine": true,
+    "name": "System",
+    "started": "/Date(1798514850671)/",
+    "command": ""
+   },
+   {
+    "pid": "51804",
+    "adapter": "0x00000000_0x000116f5",
+    "engines": [
+     "3d"
+    ],
+    "max_pct": 4.5,
+    "samples": 37,
+    "same_adapter_as_engine": true,
+    "name": "ZCode.exe",
+    "started": "/Date(1798781223703)/",
+    "command": "\"C:\\Users\\rocm\\AppData\\Local\\Programs\\ZCode\\ZCode.exe\" --type=gpu-process --user-data-dir=\"C:\\Users\\rocm\\AppData\\Roaming\\ZCode\" --gpu-preferences=WAAAAAAAAADgAAAEAAAAAAAAAAAAAGAAQAAAAAAAAAADAAAAAAAAAD"
+   },
+   {
+    "pid": "17668",
+    "adapter": "0x00000000_0x000116f5",
+    "engines": [
+     "3d"
+    ],
+    "max_pct": 1.4,
+    "samples": 9,
+    "same_adapter_as_engine": true,
+    "name": "msedgewebview2.exe",
+    "started": "/Date(1798554709940)/",
+    "command": "\"C:\\Program Files\\Clash Verge\\Microsoft.WebView2.FixedVersionRuntime.133.0.3065.92.x64\\msedgewebview2.exe\" --type=gpu-process --string-annotations --noerrdialogs --user-data-dir=\"C:\\Users\\rocm\\AppData"
+   }
+  ]
+ }
+}

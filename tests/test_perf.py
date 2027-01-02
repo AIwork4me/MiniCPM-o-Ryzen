@@ -84,8 +84,25 @@ class WindowsPerf(unittest.TestCase):
         self.assertEqual(set(alt)-set(b),{"-DGGML_HIP_GRAPHS=OFF"})
         self.assertIn("-DGPU_TARGETS=gfx1151",b)
         self.assertEqual(len({perf.build_dir(c) for c in ("base","graphs-off",*perf.PATCHED)}),2+len(perf.PATCHED))
+        # G10a: same source as T03, one extra cmake option
+        self.assertEqual(perf.patches("m02-t03-wmma"),perf.patches("m02-t03"))
+        self.assertIn("-DGGML_HIP_ROCWMMA_FATTN=ON",set(perf.settings(self.root,"m02-t03-wmma"))-set(perf.settings(self.root,"m02-t03")))
         for case, rel in perf.PATCHED.items():
             self.assertEqual(perf.patches(case)[-1], perf.r.ROOT/"perf"/rel)
+
+    def test_metrics_fix_is_the_same_edit_in_every_fixed_case(self):
+        # T02/T03 composites = unfixed composite + the standalone fc_unit_index patch, byte for byte.
+        fixed=perf.r.ROOT/"perf"/"m02"/"patches"
+        edit=(fixed/"metrics-index.patch").read_bytes()
+        self.assertEqual(edit.count(b"-            const int fc_unit_index = octx->fc_unit_index;"),1)
+        self.assertEqual(edit.count(b"+                const int fc_unit_index = octx->fc_unit_index;"),1)
+        for unfixed,name in ((perf.r.ROOT/"perf"/"e000"/"audio-6da8aec9.patch","apm-fix+metrics.patch"),
+                             (fixed/"apm-fix+g01.patch","apm-fix+g01+metrics.patch")):
+            body=(fixed/name).read_bytes()
+            self.assertTrue(body.endswith(edit),name)
+            self.assertEqual(body[:-len(edit)],unfixed.read_bytes(),name)
+        self.assertEqual(perf.PATCHED["m02-t02"],"m02/patches/apm-fix+metrics.patch")
+        self.assertEqual(perf.PATCHED["m02-t03"],"m02/patches/apm-fix+g01+metrics.patch")
 
     def make_wav(self,count=16000):
         with wave.open(str(self.root/"0000.wav"),"wb") as w:

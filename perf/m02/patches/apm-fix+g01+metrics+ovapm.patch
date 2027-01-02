@@ -1,0 +1,710 @@
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 393a189..e1dfec5 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -4067,6 +4067,19 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+     int mmq_x_best  = 0;
+     int ntiles_x_best = INT_MAX;
+ 
++    // ncols_max assumes every token can land in a single tile column range; for MoE that is the
++    // worst case of all tokens routed to one expert, but experts typically receive only
++    // ncols_dst/nchannels_y tokens. Tiling over ~2x that average keeps the common per-expert
++    // tiles filled instead of mostly empty; the 2x covers routing imbalance and larger batches
++    // converge back to ncols_max.
++    // Restricted to RDNA3.5, the only arch this MoE tile sizing was tuned/validated on.
++    // (M02 G01: hand port of AMD-Ecosystem/llama.cpp PR 39, fee8f992, onto OpenBMB de250a94.)
++    int64_t ncols_to_tile = args.ncols_max;
++    if (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc)) {
++        const int64_t ncols_per_expert = (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y;
++        ncols_to_tile = 2*ncols_per_expert < args.ncols_max ? 2*ncols_per_expert : args.ncols_max;
++    }
++
+     for (int mmq_x = 8; mmq_x <= mmq_x_max && ntiles_x_best > 1; mmq_x += 8) {
+         const int granularity = mmq_get_granularity_host(mmq_x, cc);
+ 
+@@ -4074,7 +4087,7 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+             continue;
+         }
+ 
+-        const int ntiles_x = (args.ncols_max + mmq_x - 1) / mmq_x;
++        const int ntiles_x = (ncols_to_tile + mmq_x - 1) / mmq_x;
+ 
+         if (ntiles_x < ntiles_x_best) {
+             mmq_x_best = mmq_x;
+diff --git a/tools/omni/CMakeLists.txt b/tools/omni/CMakeLists.txt
+index fbd62b4..0056b9c 100644
+--- a/tools/omni/CMakeLists.txt
++++ b/tools/omni/CMakeLists.txt
+@@ -97,6 +97,7 @@ add_library(omni
+             tts-condition-graph.cpp
+             tts-condition-graph.h
+             audition.cpp
++            audition_ov.cpp
+             audition.h
+             vision.cpp
+             vision.h
+@@ -156,6 +157,20 @@ if(ENABLE_TRT_VOCODER)
+     target_compile_definitions(omni PRIVATE ENABLE_TRT_VOCODER)
+ endif()
+ target_include_directories(omni PUBLIC  .)
++
++# ---- M02: OpenVINO audio encoder on the CPU (OMNI_APM_OV_MODEL at runtime) ----
++option(ENABLE_OV_APM "Run the Whisper APM through OpenVINO on the CPU inside the engine (M02)" OFF)
++if(ENABLE_OV_APM)
++    if(NOT OV_ROOT AND DEFINED ENV{OV_ROOT})
++        set(OV_ROOT "$ENV{OV_ROOT}")
++    endif()
++    if(NOT EXISTS "${OV_ROOT}/libs/openvino.lib" OR NOT EXISTS "${OV_ROOT}/include/openvino/openvino.hpp")
++        message(FATAL_ERROR "ENABLE_OV_APM needs OV_ROOT pointing at the OpenVINO wheel's openvino/ directory (libs/openvino.lib, include/openvino); the DLLs of libs/ must sit beside the executable at runtime")
++    endif()
++    target_compile_definitions(omni PRIVATE ENABLE_OV_APM)
++    target_include_directories(omni PRIVATE "${OV_ROOT}/include")
++    target_link_libraries(omni PRIVATE "${OV_ROOT}/libs/openvino.lib")
++endif()
+ target_include_directories(omni PRIVATE ../..)
+ target_include_directories(omni PRIVATE ../../vendor)
+ target_include_directories(omni PRIVATE ../mtmd)
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+index 3e0ee52..8bf65ae 100644
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -1,5 +1,6 @@
+ #include "omni-impl.h"
+ #include "audition.h"
++#include "audition_ov.h"
+ 
+ #include "ggml.h"
+ #include "ggml-cpp.h"
+@@ -247,6 +248,7 @@ struct audition_weights {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -296,6 +298,12 @@ struct audition_ctx {
+     int trim_prefix = 0;
+     int trim_suffix = 0;
+ 
++    // M02: the Whisper APM through OpenVINO on the CPU (OMNI_APM_OV_MODEL at runtime); the ggml cache's
++    // iteration counter is kept in step so the stream's 30 s restart behaves as before.
++    audition_ov_state * ov = nullptr;
++    bool ov_checked = false;
++    int ov_mode = AUDITION_OV_OFF;
++
+     struct {
+         std::vector<float> pending;      // received audio not yet consumed by a unit
+         std::vector<float> buffer;       // accumulated audio the mel is computed over
+@@ -326,6 +334,7 @@ struct audition_ctx {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -347,6 +356,7 @@ struct audition_ctx {
+     }
+ 
+     ~audition_ctx() {
++        audition_ov_free(ov);
+         audition_whisper_free_kv_cache(this);
+         ggml_backend_free(backend);
+         if (backend != backend_cpu) {
+@@ -360,6 +370,25 @@ struct audition_ctx {
+     }
+ };
+ 
++// ggml_conv_1d hardcodes an F16 im2col and passes it as the MUL_MAT src0 with
++// the weights as src1. The CPU backend only accepts F32 activations as src1,
++// so F16 conv weights fail the scheduler. Use an F32 im2col and keep the
++// weights as src0 (F16 weights x F32 activations is supported everywhere).
++static ggml_tensor * audition_conv_1d_ph(
++        ggml_context * ctx,
++        ggml_tensor  * weight,
++        ggml_tensor  * input,
++        int            stride,
++        int            dilation) {
++    ggml_tensor * im2col = ggml_im2col(ctx, weight, input, stride, 0, weight->ne[0] / 2, 0, dilation, 0, false, GGML_TYPE_F32);
++    ggml_tensor * result = ggml_mul_mat(
++        ctx,
++        ggml_reshape_2d(ctx, weight, weight->ne[0] * weight->ne[1], weight->ne[2]),
++        ggml_reshape_2d(ctx, im2col, im2col->ne[0], im2col->ne[2] * im2col->ne[1]));
++    result = ggml_cont(ctx, ggml_transpose(ctx, result));
++    return ggml_reshape_3d(ctx, result, im2col->ne[1], weight->ne[2], im2col->ne[2]);
++}
++
+ struct audition_graph {
+     audition_ctx * ctx;
+     const audition_model & model;
+@@ -456,12 +485,12 @@ struct audition_graph {
+             //         model.whisper_e_conv_1_w->ne[2], model.whisper_e_conv_1_w->ne[3]);
+             
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+             cur = ggml_gelu(ctx0, cur);
+             
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+             cur = ggml_gelu(ctx0, cur);
+ 
+@@ -1801,6 +1830,7 @@ void audition_whisper_clear_kv_cache(struct audition_ctx * ctx) {
+     
+     kv_cache.iter = 0;
+     
++    audition_ov_reset(ctx->ov);
+     LOG_INF("%s: KV cache cleared\n", __func__);
+ }
+ 
+@@ -2256,6 +2286,70 @@ static bool audition_mel_window(struct audition_ctx * ctx, const float * pcm, si
+     return out.nx > 0;
+ }
+ 
++// ---- M02: OpenVINO audio encoder (see audition_ov.h) ----
++static void audition_ov_begin(struct audition_ctx * ctx, bool streaming, int64_t n_frames) {
++    ctx->ov_mode = AUDITION_OV_OFF;
++    if (!ctx->ov_checked) {
++        ctx->ov_checked = true;
++        ctx->ov = audition_ov_load(ctx->model.whisper_e_pe, ctx->model.hparams.n_mel_bins, audition_n_mmproj_embd(ctx));
++    }
++    if (!audition_ov_ok(ctx->ov)) {
++        return;
++    }
++    // a stream needs both window shapes (its first chunk differs from the rest); a file only needs
++    // the shapes its chunks actually have
++    const bool usable = streaming ? (audition_ov_geometry(ctx->ov, 102, 0, 1) && audition_ov_geometry(ctx->ov, 104, 1, 1))
++                                  : audition_ov_offline_fixed(ctx->ov, n_frames);
++    if (!usable) {
++        static int warned = 0;
++        if (warned++ < 3) {
++            LOG_WRN("%s: the OpenVINO audio models do not cover this %s; the ggml encoder is used\n", __func__,
++                    streaming ? "stream" : "audio file");
++        }
++        return;
++    }
++    ctx->ov_mode = audition_ov_compare() ? AUDITION_OV_COMPARE : AUDITION_OV_ON;
++}
++
++static void audition_ov_step_iter(struct audition_ctx * ctx, int n_tokens) {
++    // the same advance / 30 s restart the ggml path does after a window
++    auto & kv = ctx->whisper_kv_cache;
++    if (!kv.buffer) {
++        return;
++    }
++    if ((int64_t) (kv.iter + 1) * n_tokens > kv.size) {
++        audition_whisper_clear_kv_cache(ctx);
++    } else {
++        kv.iter++;
++    }
++}
++
++static void audition_ov_log_compare(const float * a, const float * b, int n_tokens, int n_embd, double ms, int frames) {
++    double cos_min = 1.0, cos_sum = 0.0, num = 0.0, den = 0.0;
++    for (int t = 0; t < n_tokens; ++t) {
++        const float * x = a + (size_t) t * n_embd;
++        const float * y = b + (size_t) t * n_embd;
++        double dot = 0.0, nx = 0.0, ny = 0.0, diff = 0.0;
++        for (int i = 0; i < n_embd; ++i) {
++            dot += (double) x[i] * y[i];
++            nx += (double) x[i] * x[i];
++            ny += (double) y[i] * y[i];
++            diff += (double) (x[i] - y[i]) * (x[i] - y[i]);
++        }
++        const double c = dot / (std::sqrt(nx * ny) + 1e-12);
++        cos_min = std::min(cos_min, c);
++        cos_sum += c;
++        num += diff;
++        den += ny;
++    }
++    static int logged = 0;
++    logged++;
++    if (logged <= 8 || logged % 50 == 0) {
++        LOG_INF("%s: OpenVINO vs ggml audio embeddings (%d mel frames, window %d): tokens=%d cosine_min=%.6f cosine_mean=%.6f rel_l2=%.6f ms=%.1f\n",
++                __func__, frames, logged, n_tokens, cos_min, cos_sum / std::max(1, n_tokens), std::sqrt(num / (den + 1e-12)), ms);
++    }
++}
++
+ static int audition_encode_window(struct audition_ctx * ctx, int n_threads, audition_audio_f32 & mel, int trim_prefix,
+                                   int trim_suffix, std::vector<float> & out) {
+     const int n_conv = (mel.nx - 1) / 2 + 1;
+@@ -2270,9 +2364,36 @@ static int audition_encode_window(struct audition_ctx * ctx, int n_threads, audi
+     int result = -1;
+     if (n_tokens > 0) {
+         std::vector<float> emb((size_t) n_tokens * n_embd);
+-        if (audition_audio_encode(ctx, n_threads, &mel, emb.data())) {
++        if (ctx->ov_mode == AUDITION_OV_ON && audition_ov_geometry(ctx->ov, mel.nx, trim_prefix, trim_suffix)) {
++            // M02: OpenVINO on the CPU produces this window; the ggml cache is only kept in step.
++            std::vector<float> ov_emb((size_t) n_tokens * n_embd);
++            int ov_tokens = 0;
++            double ov_ms = 0.0;
++            if (audition_ov_run(ctx->ov, mel.buf.data(), mel.nx, trim_prefix, trim_suffix, ov_emb.data(), ov_tokens, ov_ms) && ov_tokens == n_tokens) {
++                audition_ov_step_iter(ctx, n_tokens);
++                out.insert(out.end(), ov_emb.begin(), ov_emb.end());
++                result = n_tokens;
++                static int ov_logged = 0;
++                if (ov_logged++ < 4) {
++                    LOG_INF("%s: audio window of %d mel frames through OpenVINO on the CPU: %d tokens in %.1f ms\n", __func__, mel.nx, ov_tokens, ov_ms);
++                }
++            } else {
++                LOG_WRN("%s: the OpenVINO audio window failed; the ggml encoder continues from an empty cache\n", __func__);
++                ctx->ov_mode = AUDITION_OV_OFF;
++                audition_whisper_clear_kv_cache(ctx);
++            }
++        }
++        if (result < 0 && audition_audio_encode(ctx, n_threads, &mel, emb.data())) {
+             out.insert(out.end(), emb.begin(), emb.end());
+             result = n_tokens;
++            if (ctx->ov_mode == AUDITION_OV_COMPARE && audition_ov_ok(ctx->ov)) {
++                std::vector<float> ov_emb((size_t) n_tokens * n_embd);
++                int ov_tokens = 0;
++                double ov_ms = 0.0;
++                if (audition_ov_run(ctx->ov, mel.buf.data(), mel.nx, trim_prefix, trim_suffix, ov_emb.data(), ov_tokens, ov_ms) && ov_tokens == n_tokens) {
++                    audition_ov_log_compare(emb.data(), ov_emb.data(), n_tokens, n_embd, ov_ms, mel.nx);
++                }
++            }
+         }
+     }
+     ctx->trim_prefix = ctx->trim_suffix = 0;
+@@ -2282,6 +2403,7 @@ static int audition_encode_window(struct audition_ctx * ctx, int n_threads, audi
+ int audition_stream_encode(struct audition_ctx * ctx, int n_threads, const float * pcm, size_t n_samples,
+                            std::vector<float> & out) {
+     out.clear();
++    audition_ov_begin(ctx, /*streaming=*/true, 0);
+     auto & st = ctx->stream;
+     const int sr = 16000, hop = 160, half_window = 200;
+     const int chunk_frames = 100;      // 1000 ms
+@@ -2354,6 +2476,7 @@ int audition_offline_encode_chunked(struct audition_ctx * ctx, int n_threads, co
+     std::vector<float> padded(pcm, pcm + n_samples);
+     padded.resize(n_samples + 4 * 400, 0.0f);
+     const int64_t n_conv = (n_frames - 1) / 2 + 1;
++    audition_ov_begin(ctx, /*streaming=*/false, n_frames);
+ 
+     audition_whisper_clear_kv_cache(ctx);
+     int total = 0;
+diff --git a/tools/omni/audition_ov.cpp b/tools/omni/audition_ov.cpp
+new file mode 100644
+index 0000000..6de5c1e
+--- /dev/null
++++ b/tools/omni/audition_ov.cpp
+@@ -0,0 +1,344 @@
++// See audition_ov.h. The ggml side is only touched for the positional table (a model tensor).
++#include "audition_ov.h"
++
++#include <algorithm>
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <filesystem>
++#include <stdexcept>
++#include <string>
++#include <vector>
++
++#include "ggml.h"
++#include "ggml-backend.h"
++
++#if defined(ENABLE_OV_APM)
++#include "openvino/openvino.hpp"
++#endif
++
++namespace {
++
++struct geometry {
++    int frames = 0, trim_prefix = 0, trim_suffix = 0, tokens = 50;
++};
++
++bool env_flag(const char * key, std::string & value) {
++    const char * e = std::getenv(key);
++    if (!e || !*e) {
++        return false;
++    }
++    value = e;
++    return true;
++}
++
++int env_int(const char * key, int fallback) {
++    std::string v;
++    return env_flag(key, v) ? std::atoi(v.c_str()) : fallback;
++}
++
++#if defined(ENABLE_OV_APM)
++std::string shape_text(const ov::PartialShape & ps) {
++    std::string s;
++    for (const auto & d : ps) {
++        s += (s.empty() ? "" : ",") + (d.is_static() ? std::to_string(d.get_length()) : std::string("?"));
++    }
++    return s;
++}
++#endif
++
++// one exported window shape: its compiled model and request; the KV buffers are shared
++struct ov_model {
++    geometry geom;
++    int n_mel = 0, dim = 0, heads = 0, head_dim = 0, layers = 0, out_dim = 0, tokens_out = 0;
++    bool loaded = false;
++#if defined(ENABLE_OV_APM)
++    ov::CompiledModel compiled;
++    ov::InferRequest request;
++#endif
++};
++
++}  // namespace
++
++struct audition_ov_state {
++    bool failed = false;
++    int threads = 8;
++    std::string precision = "bf16";
++    int n_mel = 0, dim = 0, out_dim = 0, n_ctx = 0;
++    std::vector<float> pos_table;           // [n_ctx][dim]
++    std::vector<float> pos;                 // [50][dim] of the current window
++    std::vector<float> kv[2][2];            // [buffer][K=0 / V=1]: [layers][heads][n_ctx][head_dim]
++    int kv_cur = 0, cached = 0, iter = 0;
++    double last_ms = 0.0;
++    long runs = 0;
++    std::string dump_dir;
++    int dump_left = 0, dump_seq = 0;
++    ov_model steady, first;
++#if defined(ENABLE_OV_APM)
++    ov::Core core;
++#endif
++};
++
++bool audition_ov_compiled() {
++#if defined(ENABLE_OV_APM)
++    return true;
++#else
++    return false;
++#endif
++}
++
++bool audition_ov_compare() {
++    static const bool on = [] {
++        const char * e = std::getenv("OMNI_APM_OV_COMPARE");
++        return e && *e && *e != '0';
++    }();
++    return on;
++}
++
++static bool load_model(audition_ov_state * st, ov_model & m, const std::string & path, const geometry & g) {
++#if defined(ENABLE_OV_APM)
++    try {
++        const auto t0 = std::chrono::steady_clock::now();
++        std::filesystem::path p(path);
++        const std::string cache = std::filesystem::absolute(p.parent_path() / "ov-cache").string();
++        std::filesystem::create_directories(cache);
++        if (st->precision != "bf16" && st->precision != "f32") {
++            throw std::runtime_error("OMNI_APM_OV_PRECISION must be bf16 or f32");
++        }
++        ov::AnyMap props = {ov::hint::performance_mode(ov::hint::PerformanceMode::LATENCY),
++                            ov::inference_num_threads(st->threads),
++                            ov::cache_dir(cache),
++                            ov::hint::inference_precision(st->precision == "bf16" ? ov::element::bf16 : ov::element::f32)};
++        m.compiled = st->core.compile_model(std::filesystem::absolute(p).wstring(), "CPU", props);
++        m.request = m.compiled.create_infer_request();
++        m.geom = g;
++        // mel [1,n_mel,F]; past_k/past_v [L,1,H,S,D]; pos [1,T,dim]; audio_tokens [1,T/5,out]; present_* [L,1,H,S+T,D]
++        const size_t n_in = m.compiled.inputs().size(), n_out = m.compiled.outputs().size();  // inputs_size() was removed in 2026.x
++        if (n_in != 4 || n_out != 3) {
++            throw std::runtime_error("expected inputs mel/past_k/past_v/pos and outputs audio_tokens/present_k/present_v, got " +
++                                     std::to_string(n_in) + " / " + std::to_string(n_out));
++        }
++        const ov::Shape in_mel = m.compiled.input(0).get_shape();
++        const ov::Shape in_k = m.compiled.input(1).get_shape();
++        const ov::Shape in_pos = m.compiled.input(3).get_shape();
++        const ov::Shape out_tok = m.compiled.output(0).get_shape();
++        const auto report = [&]() {
++            std::string s;
++            for (size_t i = 0; i < n_in; ++i) {
++                s += " in" + std::to_string(i) + "=" + m.compiled.input(i).get_any_name() + "[" + shape_text(m.compiled.input(i).get_partial_shape()) + "]";
++            }
++            for (size_t i = 0; i < n_out; ++i) {
++                s += " out" + std::to_string(i) + "=" + m.compiled.output(i).get_any_name() + "[" + shape_text(m.compiled.output(i).get_partial_shape()) + "]";
++            }
++            return s;
++        };
++        if (in_mel.size() != 3 || in_k.size() != 5 || in_pos.size() != 3 || out_tok.size() != 3 ||
++            in_mel[0] != 1 || (int) in_mel[1] != st->n_mel || (int) in_mel[2] != g.frames ||
++            in_pos[0] != 1 || (int) in_pos[1] != g.tokens || (int) in_pos[2] != st->dim ||
++            out_tok[0] != 1 || (int) out_tok[2] != st->out_dim || (int) out_tok[1] != g.tokens / 5) {
++            throw std::runtime_error("model shapes do not match this APM (need n_mel=" + std::to_string(st->n_mel) + ", frames=" +
++                                     std::to_string(g.frames) + ", tokens=" + std::to_string(g.tokens) + ", out=" + std::to_string(st->out_dim) + "):" + report());
++        }
++        m.layers = (int) in_k[0];
++        m.heads = (int) in_k[2];
++        m.head_dim = (int) in_k[4];
++        if (in_k[1] != 1 || m.layers < 1 || m.heads < 1 || m.head_dim < 1 || m.heads * m.head_dim != st->dim) {
++            throw std::runtime_error("past_k is not [layers,1,heads,S,head_dim] with heads*head_dim = n_embd:" + report());
++        }
++        m.n_mel = st->n_mel;
++        m.dim = st->dim;
++        m.out_dim = st->out_dim;
++        m.tokens_out = (int) out_tok[1];
++        m.loaded = true;
++        std::fprintf(stderr, "[prof] APM OpenVINO: loaded %s (%s, %d threads) in %.1f s: %d mel frames, trims %d/%d -> %d tokens -> %d audio tokens x %d\n",
++                     p.filename().string().c_str(), st->precision.c_str(), st->threads,
++                     std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), g.frames, g.trim_prefix, g.trim_suffix,
++                     g.tokens, m.tokens_out, m.out_dim);
++        return true;
++    } catch (const std::exception & e) {
++        std::fprintf(stderr, "audition_ov_load: %s: %s\n", path.c_str(), e.what());
++    }
++#else
++    (void) st; (void) m; (void) path; (void) g;
++#endif
++    return false;
++}
++
++audition_ov_state * audition_ov_load(const ggml_tensor * positional_embedding, int n_mel, int n_embd_out) {
++    std::string steady_path, first_path;
++    if (!env_flag("OMNI_APM_OV_MODEL", steady_path)) {
++        return nullptr;
++    }
++#if defined(ENABLE_OV_APM)
++    audition_ov_state * st = new audition_ov_state();
++    st->threads = env_int("OMNI_APM_OV_THREADS", 8);
++    env_flag("OMNI_APM_OV_PRECISION", st->precision);
++    st->n_mel = n_mel;
++    st->out_dim = n_embd_out;
++    try {
++        if (!positional_embedding) {
++            throw std::runtime_error("no positional table");
++        }
++        st->dim = (int) positional_embedding->ne[0];
++        st->n_ctx = (int) positional_embedding->ne[1];
++        st->pos_table.resize((size_t) st->n_ctx * st->dim);
++        const size_t nbytes = ggml_nbytes(positional_embedding);
++        std::vector<uint8_t> raw(nbytes);
++        ggml_backend_tensor_get(positional_embedding, raw.data(), 0, nbytes);
++        if (positional_embedding->type == GGML_TYPE_F32) {
++            std::memcpy(st->pos_table.data(), raw.data(), (size_t) st->n_ctx * st->dim * sizeof(float));
++        } else if (positional_embedding->type == GGML_TYPE_F16) {
++            const ggml_fp16_t * src = (const ggml_fp16_t *) raw.data();
++            for (int r = 0; r < st->n_ctx; ++r) {
++                ggml_fp16_to_fp32_row(src + (size_t) r * st->dim, st->pos_table.data() + (size_t) r * st->dim, st->dim);
++            }
++        } else {
++            throw std::runtime_error("positional table must be F32 or F16");
++        }
++        const geometry g_steady{104, 1, 1, 50}, g_first{102, 0, 1, 50};
++        if (!load_model(st, st->steady, steady_path, g_steady)) {
++            throw std::runtime_error("the steady model did not load");
++        }
++        env_flag("OMNI_APM_OV_MODEL_FIRST", first_path);
++        if (!first_path.empty()) {
++            load_model(st, st->first, first_path, g_first);  // optional: without it a stream cannot start on OpenVINO
++        }
++        const size_t kv_elems = (size_t) st->steady.layers * st->steady.heads * st->n_ctx * st->steady.head_dim;
++        for (auto & buf : st->kv) {
++            for (auto & v : buf) {
++                v.assign(kv_elems, 0.0f);
++            }
++        }
++        st->pos.resize((size_t) g_steady.tokens * st->dim);
++        if (env_flag("OMNI_APM_OV_DUMP_DIR", st->dump_dir) && !st->dump_dir.empty()) {
++            std::filesystem::create_directories(st->dump_dir);
++            st->dump_left = env_int("OMNI_APM_OV_DUMP_MAX", 32);
++        }
++        return st;
++    } catch (const std::exception & e) {
++        std::fprintf(stderr, "audition_ov_load: %s (the ggml audio path is used)\n", e.what());
++    }
++    delete st;
++#else
++    (void) positional_embedding; (void) n_mel; (void) n_embd_out; (void) first_path;
++    std::fprintf(stderr, "audition_ov_load: OMNI_APM_OV_MODEL set but the engine was built without ENABLE_OV_APM\n");
++#endif
++    return nullptr;
++}
++
++void audition_ov_free(audition_ov_state * & state) {
++    delete state;
++    state = nullptr;
++}
++
++static bool matches(const ov_model & m, int frames, int trim_prefix, int trim_suffix) {
++    return m.loaded && frames == m.geom.frames && trim_prefix == m.geom.trim_prefix && trim_suffix == m.geom.trim_suffix;
++}
++
++bool audition_ov_ok(const audition_ov_state * st) {
++    return st && !st->failed;
++}
++
++bool audition_ov_geometry(const audition_ov_state * st, int frames, int trim_prefix, int trim_suffix) {
++    if (!st || st->failed) {
++        return false;
++    }
++    return matches(st->steady, frames, trim_prefix, trim_suffix) || matches(st->first, frames, trim_prefix, trim_suffix);
++}
++
++bool audition_ov_offline_fixed(const audition_ov_state * st, int64_t n_frames) {
++    if (!st || st->failed) {
++        return false;
++    }
++    const int hop = 160, chunk_frames = 100, redundancy = 2;
++    const int64_t n_conv = (n_frames - 1) / 2 + 1;
++    for (int64_t c = 0; (c + 1) * (chunk_frames / 2) <= n_conv; ++c) {
++        const int64_t f0 = std::max<int64_t>(0, c * chunk_frames - redundancy);
++        const int64_t f1 = std::min<int64_t>(n_frames, (c + 1) * chunk_frames + redundancy);
++        const int frames = (int) (f1 - f0);
++        const int n_conv_c = (frames - 1) / 2 + 1;
++        const int trim_prefix = c == 0 ? 0 : (redundancy + 1) / 2;
++        const int trim_suffix = n_conv_c - trim_prefix - chunk_frames / 2;
++        if (trim_suffix < 0 || !audition_ov_geometry(st, frames, trim_prefix, trim_suffix)) {
++            return false;
++        }
++    }
++    return true;
++}
++
++void audition_ov_reset(audition_ov_state * st) {
++    if (!st) {
++        return;
++    }
++    st->cached = 0;
++    st->iter = 0;
++    st->kv_cur = 0;
++}
++
++static bool run_model(audition_ov_state * st, ov_model & m, const float * mel, const geometry & g, float * out, double & ms) {
++#if defined(ENABLE_OV_APM)
++    try {
++        const auto t0 = std::chrono::steady_clock::now();
++        const int S = st->cached, T = g.tokens, L = m.layers, H = m.heads, D = m.head_dim;
++        const int nxt = 1 - st->kv_cur;
++        if ((size_t)(S + T) > (size_t) st->n_ctx || (size_t)(st->iter + 1) * T > (size_t) st->n_ctx) {
++            throw std::runtime_error("KV cache / position table exhausted (the caller resets before this point)");
++        }
++        // positions of this window: table[iter*T : iter*T + T], as the ggml graph does
++        std::memcpy(st->pos.data(), st->pos_table.data() + (size_t) st->iter * T * st->dim, (size_t) T * st->dim * sizeof(float));
++        float * pk = st->kv[st->kv_cur][0].data();
++        float * pv = st->kv[st->kv_cur][1].data();
++        float * nk = st->kv[nxt][0].data();
++        float * nv = st->kv[nxt][1].data();
++        const ov::element::Type f32 = ov::element::f32;
++        m.request.set_tensor("mel", ov::Tensor(f32, ov::Shape{1, (size_t) st->n_mel, (size_t) g.frames}, const_cast<float *>(mel)));
++        m.request.set_tensor("pos", ov::Tensor(f32, ov::Shape{1, (size_t) T, (size_t) st->dim}, st->pos.data()));
++        m.request.set_tensor("past_k", ov::Tensor(f32, ov::Shape{(size_t) L, 1, (size_t) H, (size_t) S, (size_t) D}, pk));
++        m.request.set_tensor("past_v", ov::Tensor(f32, ov::Shape{(size_t) L, 1, (size_t) H, (size_t) S, (size_t) D}, pv));
++        // the present KV is written straight into the other buffer: no copy between windows
++        m.request.set_tensor("present_k", ov::Tensor(f32, ov::Shape{(size_t) L, 1, (size_t) H, (size_t)(S + T), (size_t) D}, nk));
++        m.request.set_tensor("present_v", ov::Tensor(f32, ov::Shape{(size_t) L, 1, (size_t) H, (size_t)(S + T), (size_t) D}, nv));
++        m.request.infer();
++        const ov::Tensor tok = m.request.get_tensor("audio_tokens");
++        std::memcpy(out, tok.data<const float>(), (size_t) m.tokens_out * m.out_dim * sizeof(float));
++        ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++        st->kv_cur = nxt;
++        st->cached = S + T;
++        st->iter++;
++        st->runs++;
++        st->last_ms = ms;
++        return true;
++    } catch (const std::exception & e) {
++        st->failed = true;
++        std::fprintf(stderr, "audition_ov_run: %s (the ggml audio path is used for the rest of this process)\n", e.what());
++    }
++#else
++    (void) st; (void) m; (void) mel; (void) g; (void) out; (void) ms;
++#endif
++    return false;
++}
++
++bool audition_ov_run(audition_ov_state * st, const float * mel, int frames, int trim_prefix, int trim_suffix,
++                      float * out, int & n_tokens_out, double & ms) {
++    if (!st || st->failed || !mel || !out) {
++        return false;
++    }
++    ov_model * m = matches(st->steady, frames, trim_prefix, trim_suffix) ? &st->steady
++                 : matches(st->first, frames, trim_prefix, trim_suffix) ? &st->first : nullptr;
++    if (!m) {
++        return false;
++    }
++    n_tokens_out = m->tokens_out;
++    if (st->dump_left > 0 && !st->dump_dir.empty()) {
++        // real mel windows for calibration (perf/m02/cpu): window<seq>_<frames>_<prefix>_<suffix>_i<iter>.f32
++        st->dump_left--;
++        const std::string base = st->dump_dir + "/window" + std::to_string(st->dump_seq++) + "_" + std::to_string(frames) + "_" +
++                                 std::to_string(trim_prefix) + "_" + std::to_string(trim_suffix) + "_i" + std::to_string(st->iter);
++        if (FILE * f = std::fopen((base + ".f32").c_str(), "wb")) {
++            std::fwrite(mel, sizeof(float), (size_t) st->n_mel * frames, f);
++            std::fclose(f);
++        }
++    }
++    return run_model(st, *m, mel, m->geom, out, ms);
++}
+diff --git a/tools/omni/audition_ov.h b/tools/omni/audition_ov.h
+new file mode 100644
+index 0000000..1b9106c
+--- /dev/null
++++ b/tools/omni/audition_ov.h
+@@ -0,0 +1,44 @@
++// M02 Phase 5/6 (H02): the Whisper APM (audio encoder + projector + pool) through OpenVINO on the
++// CPU inside the engine process, so the GPU is free for the vision tower / decode while the audio
++// of one second is encoded.
++//
++// Build with -DENABLE_OV_APM=ON -DOV_ROOT=<OpenVINO wheel>/openvino (include/ + libs/openvino.lib;
++// the DLLs of libs/ must sit beside the engine executable). At runtime set
++//   OMNI_APM_OV_MODEL=<steady.onnx>        window of 104 mel frames, trims 1/1 (every chunk after the first)
++//   OMNI_APM_OV_MODEL_FIRST=<first.onnx>   window of 102 mel frames, trims 0/1 (the first chunk of a stream)
++// both exported by perf/m02/cpu/apm_torch.py (inputs mel/past_k/past_v/pos, outputs audio_tokens/
++// present_k/present_v; 50 positions per window, KV along axis 3). Optional: OMNI_APM_OV_THREADS (8),
++// OMNI_APM_OV_PRECISION (bf16|f32), OMNI_APM_OV_COMPARE=1 (keep the ggml result and only log the
++// OpenVINO deviation), OMNI_APM_OV_DUMP_DIR (+_MAX) to save real mel windows for calibration.
++// Any load or run failure is logged once and the ggml path is used as before.
++#pragma once
++#include <cstddef>
++#include <cstdint>
++
++struct ggml_tensor;
++struct audition_ov_state;
++
++enum audition_ov_mode {
++    AUDITION_OV_OFF = 0,
++    AUDITION_OV_ON = 1,      // OpenVINO produces the embeddings
++    AUDITION_OV_COMPARE = 2, // ggml produces them; OpenVINO runs beside and the difference is logged
++};
++
++bool audition_ov_compiled();
++bool audition_ov_compare();
++// Loads the models named by the environment and the positional table (encoder.positional_embedding,
++// [n_audio_ctx][n_embd]); null when not requested or when the steady model is missing.
++audition_ov_state * audition_ov_load(const ggml_tensor * positional_embedding, int n_mel, int n_embd_out);
++void audition_ov_free(audition_ov_state * & state);
++// false once a load or run failure disabled the path for the process.
++bool audition_ov_ok(const audition_ov_state * state);
++// The two window geometries the fixed-shape exports cover.
++bool audition_ov_geometry(const audition_ov_state * state, int frames, int trim_prefix, int trim_suffix);
++// Whether every window of an offline chunked encode of n_frames mel frames has one of those
++// geometries (audition.cpp: hop 160, 100 frames per chunk, 2 redundant frames on each side).
++bool audition_ov_offline_fixed(const audition_ov_state * state, int64_t n_frames);
++// Drops the cached keys/values and the iteration counter (a new utterance / stream).
++void audition_ov_reset(audition_ov_state * state);
++// One window: mel rows [n_mel][frames]; out receives n_tokens_out * n_embd_out floats (token-major).
++bool audition_ov_run(audition_ov_state * state, const float * mel, int frames, int trim_prefix, int trim_suffix,
++                      float * out, int & n_tokens_out, double & ms);
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+index 81f99f6..bfd5ff5 100644
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -2402,7 +2402,6 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             const auto t_prefill_end = std::chrono::steady_clock::now();
+             const double prefill_ms = elapsed_ms(t_prefill_start, t_prefill_end);
+             stamp_progress(); // prefill finished
+-            const int fc_unit_index = octx->fc_unit_index;
+ 
+             // The dedicated FC writer streams events while this handler waits for
+             // both segments. Only a successful non-spoken decode commits the unit.
+@@ -2447,6 +2446,9 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             }
+             {
+                 // Per-Unit metrics event on the FC realtime stream.
++                // Prefill only queued work. Read the index after both decodes
++                // completed, before this WS handler can submit the next unit.
++                const int fc_unit_index = octx->fc_unit_index;
+                 const int steps = octx->fc_last_non_spoken_steps.load(std::memory_order_relaxed);
+                 json m;
+                 m["type"] = "response.unit.metrics";

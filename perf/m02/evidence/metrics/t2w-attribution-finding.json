@@ -1,0 +1,122 @@
+{
+ "date": "2027-01-02",
+ "run": "1798842646306834800-F-T02-002-agent",
+ "session": "00-agent (warm)",
+ "unit": "u0014",
+ "unit_metrics": {
+  "wall_clock_ms": 8663.2566,
+  "queue_wait_ms": 5.3071,
+  "prefill_submit_ms": 0.0636,
+  "generate_ms": 8657.7719,
+  "cost_llm_ms": null,
+  "cost_tts_prep_ms": null,
+  "cost_tts_ms": null,
+  "cost_token2wav_ms": null,
+  "vision_tokens": 64,
+  "kv_cache_length": 1097,
+  "non_spoken_steps": 25
+ },
+ "events": [
+  {
+   "t": 96210,
+   "type": "response.unit.started",
+   "unit": 13,
+   "input": "u0013",
+   "bytes": null
+  },
+  {
+   "t": 98293,
+   "type": "response.spoken.delta",
+   "unit": 13,
+   "input": null,
+   "bytes": null
+  },
+  {
+   "t": 98293,
+   "type": "response.spoken.end",
+   "unit": 13,
+   "input": null,
+   "bytes": null
+  },
+  {
+   "t": 98424,
+   "type": "response.non_spoken.end",
+   "unit": 13,
+   "input": null,
+   "bytes": null
+  },
+  {
+   "t": 99386,
+   "type": "response.unit.committed",
+   "unit": 13,
+   "input": null,
+   "bytes": null
+  },
+  {
+   "t": 100037,
+   "type": "response.unit.started",
+   "unit": 14,
+   "input": "u0014",
+   "bytes": null
+  },
+  {
+   "t": 100118,
+   "type": "response.unit.metrics",
+   "unit": 13,
+   "input": "u0013",
+   "bytes": null
+  },
+  {
+   "t": 100178,
+   "type": "response.spoken.delta",
+   "unit": 13,
+   "input": null,
+   "bytes": 96000
+  },
+  {
+   "t": 101925,
+   "type": "response.spoken.end",
+   "unit": 14,
+   "input": null,
+   "bytes": null
+  },
+  {
+   "t": 102185,
+   "type": "response.tool_call.begin",
+   "unit": 14,
+   "input": null,
+   "bytes": null
+  },
+  {
+   "t": 105306,
+   "type": "response.spoken.delta",
+   "unit": 14,
+   "input": null,
+   "bytes": 145920
+  },
+  {
+   "t": 107775,
+   "type": "response.non_spoken.end",
+   "unit": 14,
+   "input": null,
+   "bytes": null
+  },
+  {
+   "t": 108054,
+   "type": "response.unit.committed",
+   "unit": 14,
+   "input": null,
+   "bytes": null
+  },
+  {
+   "t": 108054,
+   "type": "response.unit.metrics",
+   "unit": 14,
+   "input": "u0014",
+   "bytes": null
+  }
+ ],
+ "mechanism": "the T2W thread runs several events per unit and calls unit_timing_cb for each; FcMetricsState kept only the last value before the commit, so a unit whose last event produced no audio was reported with cost_token2wav_ms = null although 145920 bytes of its PCM were emitted, and vocoder time finishing after the commit was dropped",
+ "fix": "perf/m02/patches/metrics-t2w.patch: accumulate per unit, release on the closing (flush/final) event, ignore late callbacks for reported units, 2 s fallback",
+ "rule_kept": "validate_metrics.py still requires every spoken unit to carry Token2Wav timing; nothing is masked"
+}

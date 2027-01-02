@@ -1,0 +1,760 @@
+{
+ "date": "2027-01-02",
+ "purpose": "M02.2 P0.1: every run checked against the full pairing contract (pairing.py contract()); registered vs built vs run vs verified",
+ "runs": [
+  {
+   "run": "1798821674853922900-B0-validate-002",
+   "label": "B0-validate-002",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "b39c57d39399",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 0,
+   "measured_planned": 0,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "all_planned_sessions_completed",
+    "stage_completed"
+   ]
+  },
+  {
+   "run": "1798821720109804900-B0-validate-002",
+   "label": "B0-validate-002",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "b0030f39094d",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 0,
+   "measured_planned": 0,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "all_planned_sessions_completed",
+    "stage_completed",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798821818769638100-B0-validate-002",
+   "label": "B0-validate-002",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "f4a28b664d36",
+   "toggles": {},
+   "modes": [
+    "agent",
+    "chat"
+   ],
+   "measured_done": 0,
+   "measured_planned": 1,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "all_planned_sessions_completed",
+    "stage_completed",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798822106454177500-B0-validate-chat",
+   "label": "B0-validate-chat",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4f9346192bea",
+   "toggles": {},
+   "modes": [
+    "chat"
+   ],
+   "measured_done": 1,
+   "measured_planned": 1,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798822315115174000-B0-002-agent",
+   "label": "B0-002-agent",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4f59eccdd9fa",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798822636863740800-B0-002-chat",
+   "label": "B0-002-chat",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [
+    "chat"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean"
+   ]
+  },
+  {
+   "run": "1798822888775633200-B0-002-switch",
+   "label": "B0-002-switch",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [
+    "agent",
+    "chat"
+   ],
+   "measured_done": 1,
+   "measured_planned": 1,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798823098059360500-B0-001-agent",
+   "label": "B0-001-agent",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798823373877133800-B0-001-chat",
+   "label": "B0-001-chat",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [
+    "chat"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean"
+   ]
+  },
+  {
+   "run": "1798824408770931000-G01-002-agent",
+   "label": "G01-002-agent",
+   "exe_sha256": "a489bcdd28e3",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798825881194149700-G04a-002-agent",
+   "label": "G04a-002-agent",
+   "exe_sha256": "397393f6e6cf",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798826211577730000-G01G04a-002-agent",
+   "label": "G01G04a-002-agent",
+   "exe_sha256": "9e391524ebf1",
+   "model_sha256": null,
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798827699087045300-T01-002-agent",
+   "label": "T01-002-agent",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798828052431851200-T02-002-agent",
+   "label": "T02-002-agent",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": null,
+   "runtime_digest": "733a1779378e2e76",
+   "bench_sha256": "19aaa078d8e0",
+   "toggles": {},
+   "modes": [],
+   "measured_done": 0,
+   "measured_planned": 0,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "no_result"
+   ]
+  },
+  {
+   "run": "1798834276732703100-T01b-002-agent",
+   "label": "T01b-002-agent",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "733a1779378e2e76",
+   "bench_sha256": "3c9fe9adb830",
+   "toggles": {},
+   "modes": [],
+   "measured_done": 0,
+   "measured_planned": 0,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "all_planned_sessions_completed",
+    "load_clean",
+    "stage_completed"
+   ]
+  },
+  {
+   "run": "1798842646306834800-F-T02-002-agent",
+   "label": "F-T02-002-agent",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": true,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "timing_run",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798842990845007600-F-DUMP-g01-002-agent",
+   "label": "F-DUMP-g01-002-agent",
+   "exe_sha256": "2e7062d5ed06",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {
+    "OMNI_VISION_DUMP_DIR": "<home>\\Desktop\\m02-perf\\.local\\m02\\npu\\vdump-36x28\\vd",
+    "OMNI_VISION_DUMP_MAX": "2",
+    "OMNI_ATTRIB_SYNC": "1"
+   },
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 0,
+   "measured_planned": 0,
+   "functional_only": true,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "timing_run",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798843146984167800-F-T02-001-agent",
+   "label": "F-T02-001-agent",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 1,
+   "measured_planned": 1,
+   "functional_only": true,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "timing_run"
+   ]
+  },
+  {
+   "run": "1798843379158714000-F-DUMP-g01-002-agent",
+   "label": "F-DUMP-g01-002-agent",
+   "exe_sha256": "2e7062d5ed06",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {
+    "OMNI_VISION_DUMP_DIR": "<home>\\Desktop\\m02-perf\\.local\\m02\\npu\\vdump-36x28\\vd",
+    "OMNI_VISION_DUMP_MAX": "2",
+    "OMNI_ATTRIB_SYNC": "1"
+   },
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 0,
+   "measured_planned": 0,
+   "functional_only": true,
+   "load_during_build": true,
+   "checks_failed": [
+    "load_clean",
+    "no_build_overlap",
+    "timing_run"
+   ]
+  },
+  {
+   "run": "1798843604071586200-F-T02-002-chat",
+   "label": "F-T02-002-chat",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "chat"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": true,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "timing_run"
+   ]
+  },
+  {
+   "run": "1798845497567172600-T01b-002-agent",
+   "label": "T01b-002-agent",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "3c9fe9adb830",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798845891808000500-T02-002-agent",
+   "label": "T02-002-agent",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798846237567113200-T03-002-agent",
+   "label": "T03-002-agent",
+   "exe_sha256": "a1af3f32cc3b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 3,
+   "measured_planned": 3,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": []
+  },
+  {
+   "run": "1798846550344205400-T01-001-agent",
+   "label": "T01-001-agent",
+   "exe_sha256": "675b7234f250",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798846809435887500-T02-001-agent",
+   "label": "T02-001-agent",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": []
+  },
+  {
+   "run": "1798847076587217000-T03-001-agent",
+   "label": "T03-001-agent",
+   "exe_sha256": "a1af3f32cc3b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": []
+  },
+  {
+   "run": "1798847304156995700-T02-002-chat",
+   "label": "T02-002-chat",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "chat"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": []
+  },
+  {
+   "run": "1798847530944848300-T03-002-chat",
+   "label": "T03-002-chat",
+   "exe_sha256": "a1af3f32cc3b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "chat"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": []
+  },
+  {
+   "run": "1798848428705581200-T02-002-switch",
+   "label": "T02-002-switch",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent",
+    "chat"
+   ],
+   "measured_done": 1,
+   "measured_planned": 1,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean"
+   ]
+  },
+  {
+   "run": "1798848665974018300-T03-002-switch",
+   "label": "T03-002-switch",
+   "exe_sha256": "a1af3f32cc3b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent",
+    "chat"
+   ],
+   "measured_done": 1,
+   "measured_planned": 1,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": []
+  },
+  {
+   "run": "1798848883200015100-T02-002x3-agent",
+   "label": "T02-002x3-agent",
+   "exe_sha256": "4ddf8a39df0b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798849351588585600-T03-002x3-agent",
+   "label": "T03-002x3-agent",
+   "exe_sha256": "a1af3f32cc3b",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {},
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 2,
+   "measured_planned": 2,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "load_clean",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798849800735116300-ATTRIB-B0-002-agent",
+   "label": "ATTRIB-B0-002-agent",
+   "exe_sha256": "f4ace19cdf5c",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "0bde17b8bffe25cd",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {
+    "GGML_CUDA_MMQ_TRACE": "<home>\\Desktop\\m02-perf\\.local\\m02\\attrib\\run-ATTRIB-B0-002-agent\\mmq.csv",
+    "OMNI_ATTRIB_SYNC": "1",
+    "OMNI_VISION_DUMP_DIR": "<home>\\Desktop\\m02-perf\\.local\\m02\\attrib\\run-ATTRIB-B0-002-agent\\vdump",
+    "OMNI_VISION_DUMP_MAX": "2",
+    "GGML_CUDA_OP_TRACE": "<home>\\Desktop\\m02-perf\\.local\\m02\\attrib\\run-ATTRIB-B0-002-agent\\optrace.csv",
+    "GGML_CUDA_GRAPH_TRACE": "1",
+    "GGML_CUDA_DISABLE_GRAPHS": "1"
+   },
+   "modes": [
+    "agent"
+   ],
+   "measured_done": 0,
+   "measured_planned": 0,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "all_planned_sessions_completed",
+    "stage_completed",
+    "validate_metrics"
+   ]
+  },
+  {
+   "run": "1798849921132324100-ATTRIB-G01-002-agent",
+   "label": "ATTRIB-G01-002-agent",
+   "exe_sha256": "2e7062d5ed06",
+   "model_sha256": "20988ab7be8e2236c7d6fd3eed3647bb2ff240d09a8c02a3c0e94f63d194389b",
+   "interval_ms": 1000,
+   "slices": 0,
+   "runtime_digest": "733a1779378e2e76",
+   "bench_sha256": "4d18d2e343d0",
+   "toggles": {
+    "GGML_CUDA_MMQ_TRACE": "<home>\\Desktop\\m02-perf\\.local\\m02\\attrib\\run-ATTRIB-G01-002-agent\\mmq.csv",
+    "OMNI_ATTRIB_SYNC": "1",
+    "OMNI_VISION_DUMP_DIR": "<home>\\Desktop\\m02-perf\\.local\\m02\\attrib\\run-ATTRIB-G01-002-agent\\vdump",
+    "OMNI_VISION_DUMP_MAX": "2",
+    "GGML_CUDA_OP_TRACE": "<home>\\Desktop\\m02-perf\\.local\\m02\\attrib\\run-ATTRIB-G01-002-agent\\optrace.csv",
+    "GGML_CUDA_GRAPH_TRACE": "1",
+    "GGML_CUDA_DISABLE_GRAPHS": "1"
+   },
+   "modes": [],
+   "measured_done": 0,
+   "measured_planned": 0,
+   "functional_only": false,
+   "load_during_build": false,
+   "checks_failed": [
+    "no_result"
+   ]
+  }
+ ],
+ "findings": [
+  "B0/G01/G04a/G01G04a runs carry no model_sha256 (older runner): kept, capped at PRELIMINARY (downgraded), never FINAL.",
+  "Three early runs (T01-002-agent 1798827699087045300, T02-002-agent 1798828052431851200, T01b-002-agent 1798834276732703100) staged a different HIP runtime (digest 733a1779...) than every later run (0bde17b8...): they cannot pair with the T series.",
+  "The T01b rerun 1798845497567172600 used bench.mjs 3c9fe9ad while T02/T03 used 4d18d2e3: the client changed mid-comparison, on top of the ZCode.exe load; rerun needed.",
+  "Within the clean-window T series (T02/T03 on 002 agent, 001 agent, 002 chat, switch, x3) the contract holds: same model 20988ab7, interval 1000, slices 0, runtime 0bde17b8, client 4d18d2e3.",
+  "Every B0/G01/G04a run fails validate_metrics under the unified verdict (the stock engine labels metrics one unit behind); T02-002-agent fails on the Token2Wav null (u0014) until the v2 engine. Those comparisons are valid for external events only (commit_ms, start_ms).",
+  "The M02.2 client (bench.mjs) and the metrics-v2 engine break pairing with every earlier run: the baseline and the first candidate are re-measured on m02-t02v2 / m02-t03v2 (P0.5)."
+ ]
+}

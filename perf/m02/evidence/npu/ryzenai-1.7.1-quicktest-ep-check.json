@@ -1,0 +1,49 @@
+{
+ "model": "test_model.onnx",
+ "providers": [
+  "VitisAIExecutionProvider",
+  "CPUExecutionProvider"
+ ],
+ "target": "X2",
+ "session_create_s": 38.66,
+ "run_ms": [
+  4.55,
+  3.03,
+  3.07
+ ],
+ "input": "input",
+ "shape": [
+  1,
+  3,
+  32,
+  32
+ ],
+ "report": {
+  "devices": {
+   "all": 400,
+   "NPU": 398,
+   "VITIS_EP_CPU": 2
+  },
+  "cpu_fallback_nodes": {
+   "QuantizeLinear": 1,
+   "DequantizeLinear": 1
+  },
+  "npu_op_types": [
+   "Add",
+   "Conv",
+   "DequantizeLinear",
+   "Flatten",
+   "Gemm",
+   "GlobalAveragePool",
+   "MaxPool",
+   "QuantizeLinear",
+   "Relu"
+  ]
+ },
+ "date": "2027-01-02",
+ "software": "Ryzen AI Software 1.7.1 (local wheels) + onnxruntime_vitisai 1.23.3.dev20260320 in a private Python 3.12.16 venv",
+ "npu_driver": "32.0.20102.3930",
+ "npu_type_detected": "STX",
+ "quicktest": "Detected NPU type: STX -> Test Finished (official quicktest.py)",
+ "note": "Ryzen AI's own test_model.onnx, not MiniCPM-o; proves the EP runs operators on the NPU with the installed driver. No driver change, no system change."
+}
