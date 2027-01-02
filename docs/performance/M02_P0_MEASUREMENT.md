@@ -19,9 +19,27 @@
 
 `perf/m02/patches/metrics-index.patch`（PR #9 `fc-metrics-index.patch` 原样移植，18 行，上下文在 de250a94+compat 上完全一致）：把 `const int fc_unit_index = octx->fc_unit_index;` 移到 `stream_decode` 与 `stream_decode_non_spoken` 都成功之后、生成 metrics 之前。此时本单元预填充已由 LLM 线程完成（编号已递增），而本 handler 尚未提交下一单元（读循环串行），**不存在竞争**；不加设备同步，不做固定加一。构建用例：`m02-t02`（B0-fixed + 修复）、`m02-t03`（G01 + 修复），组合补丁 `apm-fix+metrics.patch` / `apm-fix+g01+metrics.patch` 由独立补丁逐字节拼接（`tests/test_perf.py::test_metrics_fix_is_the_same_edit_in_every_fixed_case`）。
 
-### 1.4 实测验证（T01/T02/T03）
+### 1.4 实测验证（T01/T02/T03，2027-01-02 07:18–07:55 第一个干净窗口）
 
-见 §4 结果表（由 `perf/m02/validate_metrics.py` 生成，`perf/m02/evidence/metrics/`）。
+`perf/m02/validate_metrics.py` 对每个会话要求 inputs == started == committed == metrics、metrics 事件携带本单元编号、无重复/缺失、说话单元带自己的 Token2Wav 计时（`perf/m02/evidence/p0/t-series-clean-window.json`）：
+
+| 运行 | 每会话 inputs/started/committed/metrics | 结果 |
+| --- | --- | --- |
+| T01（原始 B0 二进制 + 当前客户端）001-backpack，3 会话 | 24/24/24/**23** | FAIL ×3：`missing ['u0000']`，23 条 metrics 标成上一单元 → 缺陷按预期复现 |
+| T02 002-speed，4 会话（1 预热） | 19/19/19/19 | 3 PASS；1 会话 FAIL：1 个说话单元 Token2Wav 计时为空（§1.5） |
+| T03 002-speed，4 会话（1 预热） | 19/19/19/19 | 4 PASS（0 映射错误） |
+| T02 / T03 001-backpack，各 3 会话 | 24/24/24/24 | 全部 PASS |
+| T02 / T03 plain duplex（chat），各 3 会话 | — | PASS |
+| 工具双工（agent 模式每会话 3 次工具调用）、长会话（002×3）、同会话 agent↔chat 切换、重连（每会话新建连接） | `T02/T03-002x3-agent`、`-002-switch` 在计时链中 | 待补 |
+
+计时修复不改性能：T01 vs T02（001-backpack，2 对会话，干净窗口）commit 均值 12 142 → 12 351 ms（比值 1.017，95% 上界 1.027），P50 比值 1.014（`evidence/p0/001-T01-vs-T02.json`）。002-speed 上的同一对比待 T01b 重跑（首个 T01b 被代理自身 UI 污染，§5）。
+
+### 1.5 第二个归属缺陷：Token2Wav 计时只保留最后一个事件（功能运行 F-T02-002-agent，06:31）
+
+- 现象：索引修复后 19/19/19/19 全部对齐，但单元 `u0014` 有 145 920 字节 `response.spoken.delta`，metrics 却是 `cost_token2wav_ms: null`、`non_spoken_steps: 25`（`evidence/metrics/t2w-attribution-finding.json`）。
+- 机理：T2W 线程（`omni.cpp` `t2w_thread_func_o5`）每单元处理多个事件（每 3 个音频 token 一个，多数不产出音频：`[prof] t2w tok_in=3 audio=0.000s`），每个事件都调用 `unit_timing_cb`；`FcMetricsState::on_timing` 用最新值覆盖旧值，decode 线程 commit 时 `publish` 发出"最后一个事件"的值。因此 (a) 最后一个事件无音频 → 已说话的单元报 null；(b) commit 之后才完成的声码器时间被丢弃（`u0013` 的 96 000 字节 PCM 在其 commit 之后到达）。
+- 修复 `perf/m02/patches/metrics-t2w.patch`（叠加在索引修复上）：`unit_timing_cb` 增加 `t2w_unit_done`（关闭该单元 T2W 流的 flush/final 事件）；`FcMetricsState` 按单元**累加**每个事件的声码器时间，`tts_prep/tts` 保留最后一个非负值，收到关闭事件且 decode 侧已 commit 才发布；已发布单元忽略迟到的回调；commit 后 2 s 仍未关闭按已累计值发布（兜底）；metrics 增加 `t2w_events`。构建用例 `m02-t02-t2w` / `m02-t03-t2w`；功能矩阵排在计时链之后。
+- 不放宽校验：`validate_metrics.py` 的"说话单元必须有 Token2Wav 计时"规则保留，不用 null 当正常。
 
 ## 2. 引擎 `[prof]` 时间线的真实含义（审阅者怀疑点的证实）
 
@@ -61,7 +79,9 @@
 | --- | --- | --- | --- |
 | PID 19384 `WorkloadsSessionHost.exe`（Windows 工作负载管理器）43–58% | **NPU**（LUID `0x138e4`，仅 compute 引擎；用持续 VitisAI 负载把进程钉到该 LUID 上确认）| 不占 8060S compute；共享 LPDDR5X 带宽与 SoC 功耗 → 低等级污染。只出现在 B0-002-chat/switch、B0-001-chat 测前快照 | 保留结果并标记；证据 `evidence/npu/adapter-luid-mapping.json` |
 | `OLED Care Screensaver.scr`（华硕 OLED 屏保，空闲触发）峰值 12.7% | **8060S 3D 引擎** | 同适配器外来负载 → 受影响时段按规则 INVALID（T01 的最后一个会话） | 不停止用户程序；每轮 `load.json` 按适配器记录；建议正式测量期间关闭屏保/OLED Care |
-| `System`（pid 4）copy 引擎 ≤10.9% | 8060S copy | 引擎自身在 `GGML_HIP_NO_VMM` 下 52 GB 共享内存的内核侧拷贝，不是第三方 | 不计入外来负载（已在采样器中排除） |
+| `System`（pid 4）copy 引擎 ≤16.3% | 8060S copy | 引擎自身在 `GGML_HIP_NO_VMM` 下 27 GB 共享内存的内核侧拷贝，不是第三方 | 不计入外来负载（已在采样器中排除） |
+| `ZCode.exe`（代理自身的桌面 UI）3D 9% + `dwm.exe` 3D 6.7–8.5% | 8060S 3D | 同适配器外来负载：4 个采样 ≥5%，峰值 15.7% → T01b-002-agent 判 INVALID | 代理在计时运行期间保持低输出；T01b 重跑。证据 `evidence/load/t01b-zcode-ui-contamination.json` |
+| `OLED Care Screensaver.scr` 02:26–07:18（≈4 h） | 8060S 3D + ≈3 个 CPU 核 | 整个时段没有有效计时（慢 15–35%） | 新增 `run_bench.py --functional`：只回答正确性问题（映射、工具、切换），`result.json` 标 `functional_only`，`compare_results.py` 一律判 INVALID |
 
 `collect_metrics.py` 现在默认每秒记录：引擎适配器、同适配器外来进程合计（`foreign_pct`，≥5% 判污染）、其他适配器合计（`other_adapter_pct`，≥20% 判污染）、每个外来进程的 pid/适配器/引擎/峰值/进程名；`run_bench.py` 把测前快照、测中记录、测后快照合成 `load.json` 并给出 `contaminated`。`compare_results.py` 对污染运行给 INVALID。
 
@@ -71,11 +91,12 @@
 
 ## 7. 并发代理
 
-两个代理（Windows Codex、ZCode）同时在同一工作树推进 M02.1。`run_bench.py` 持 `BENCH.lock` 并在检测到编译进程/他人引擎/他人基准时拒绝测量；`perf_ryzen.py build` 等 `BENCH.lock` 释放后持 `BUILD.lock`。规则与分工见 `perf/m02/LOCKS.md`。
+两个代理（Windows Codex、ZCode）同时在同一工作树推进 M02.1。`run_bench.py` 持 `BENCH.lock` 并在检测到编译进程/他人引擎/他人基准时拒绝测量；`perf_ryzen.py build` 等 `BENCH.lock` 释放后持 `BUILD.lock`。2027-01-02 06:20 起增加 `CPU.lock`：Quark 量化、ONNX 导出、大校准这类不是编译器却吃满核心的任务用 `python perf/m02/locks.py CPU "<用途>" -- <命令>` 包起来，任何测量（含 `--functional`）都等它结束。规则与分工见 `perf/m02/LOCKS.md`。
 
 ## 8. 未完成 / 阻塞
 
-- T01/T02/T03 的完整验证矩阵与性能等价比较：运行中（本文件 §1.4 与 §9 随链结束补齐）。
-- 归因构建（`m02-attrib-b0`、`m02-attrib-g01`）尚未构建：待 T 链让出 CPU 后排队。
+- T01/T02/T03：002-agent、001-agent、chat 已在干净窗口完成（§1.4）；x3 长会话、switch、T01b 重跑与 Token2Wav 归属修复（§1.5）的功能矩阵仍在队列中。
+- 归因构建（`m02-attrib-b0`、`m02-attrib-g01`）已构建（04:15）；`ATTRIB-*` 运行排在 T 链末尾。
+- V06（进程内 ONNX 视觉塔）与 NPU 路线的两个纠正：引擎 tile 是 **28 行×36 列**（此前 36×28 的导出/校准/Quark 输入全部转置、作废重做）；HIP 设备预处理路径下 packed 图输入 `inp_raw` 计算后回读的不是像素，ORT 钩子与 V00 dump 改为从预处理输出取像素（`evidence/npu/v06-device-pixel-readback.json`）。导出器的 PyTorch 塔在真实 tile 上与引擎逐阶段一致（最终 cosine 0.998）。
 - 10 对交替 A/B、25 对最终会话：T 链结束后按 `PRELIMINARY → AB_10 → FINAL` 推进；每对需 ~5 分钟 GPU，与 Codex 的 G02 测量串行。
 - 屏保污染需要用户在测量期间关闭 OLED Care / 屏幕保护（代理不擅自停止用户程序）。

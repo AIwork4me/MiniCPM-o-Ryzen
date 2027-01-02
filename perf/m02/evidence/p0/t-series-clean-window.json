@@ -1,0 +1,636 @@
+{
+ "stage": "M02-T01/T02/T03 screening in the first clean window (screensaver ended 07:18), PRELIMINARY (2-3 session pairs each)",
+ "quantile": "linear",
+ "runs": [
+  {
+   "label": "T01b-002-agent",
+   "run": "1798845497567172600-T01b-002-agent",
+   "load_valid": false,
+   "functional_only": false,
+   "hot_snapshots": [
+    {
+     "pid": "70636",
+     "engtype": "3d",
+     "pct": 7.33,
+     "phase": "before"
+    }
+   ],
+   "foreign_processes": [
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 16.3
+    },
+    {
+     "pid": "51804",
+     "name": "ZCode.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 9.0
+    },
+    {
+     "pid": "2368",
+     "name": "dwm.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 8.5
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 1.9
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-agent",
+     "warm": "1",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "18",
+     "speech_units": "0/None",
+     "tools": "11",
+     "result": "FAIL: count inputs=19 started=19 committed=19 metrics=18; metrics input ids differ from sent inputs: missing ['u0000'] extra []; 18 metrics events carry another unit's index (first: input u0001 unit 1 labelled 0); client issues: ['metrics_unit_index_mismatch']"
+    },
+    {
+     "session": "01-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "18",
+     "speech_units": "0/None",
+     "tools": "11",
+     "result": "FAIL: count inputs=19 started=19 committed=19 metrics=18; metrics input ids differ from sent inputs: missing ['u0000'] extra []; 18 metrics events carry another unit's index (first: input u0001 unit 1 labelled 0); client issues: ['metrics_unit_index_mismatch']"
+    },
+    {
+     "session": "02-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "18",
+     "speech_units": "0/None",
+     "tools": "11",
+     "result": "FAIL: count inputs=19 started=19 committed=19 metrics=18; metrics input ids differ from sent inputs: missing ['u0000'] extra []; 18 metrics events carry another unit's index (first: input u0001 unit 1 labelled 0); client issues: ['metrics_unit_index_mismatch']"
+    },
+    {
+     "session": "03-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "18",
+     "speech_units": "0/None",
+     "tools": "11",
+     "result": "FAIL: count inputs=19 started=19 committed=19 metrics=18; metrics input ids differ from sent inputs: missing ['u0000'] extra []; 18 metrics events carry another unit's index (first: input u0001 unit 1 labelled 0); client issues: ['metrics_unit_index_mismatch']"
+    }
+   ]
+  },
+  {
+   "label": "T02-002-agent",
+   "run": "1798845891808000500-T02-002-agent",
+   "load_valid": true,
+   "functional_only": false,
+   "hot_snapshots": [],
+   "foreign_processes": [
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 14.6
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 2.0
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-agent",
+     "warm": "1",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "11",
+     "result": "PASS"
+    },
+    {
+     "session": "01-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "12",
+     "result": "PASS"
+    },
+    {
+     "session": "02-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "11",
+     "result": "FAIL: 1 spoken units without their Token2Wav timing (first ['u0014'])"
+    },
+    {
+     "session": "03-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "12",
+     "result": "PASS"
+    }
+   ]
+  },
+  {
+   "label": "T03-002-agent",
+   "run": "1798846237567113200-T03-002-agent",
+   "load_valid": true,
+   "functional_only": false,
+   "hot_snapshots": [],
+   "foreign_processes": [
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 8.8
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 2.1
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-agent",
+     "warm": "1",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "11",
+     "result": "PASS"
+    },
+    {
+     "session": "01-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "11",
+     "result": "PASS"
+    },
+    {
+     "session": "02-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "12",
+     "result": "PASS"
+    },
+    {
+     "session": "03-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "11",
+     "result": "PASS"
+    }
+   ]
+  },
+  {
+   "label": "T01-001-agent",
+   "run": "1798846550344205400-T01-001-agent",
+   "load_valid": true,
+   "functional_only": false,
+   "hot_snapshots": [],
+   "foreign_processes": [
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 29.3
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 1.5
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-agent",
+     "warm": "1",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "23",
+     "speech_units": "0/None",
+     "tools": "6",
+     "result": "FAIL: count inputs=24 started=24 committed=24 metrics=23; metrics input ids differ from sent inputs: missing ['u0000'] extra []; 23 metrics events carry another unit's index (first: input u0001 unit 1 labelled 0); client issues: ['metrics_unit_index_mismatch']"
+    },
+    {
+     "session": "01-agent",
+     "warm": "0",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "23",
+     "speech_units": "0/None",
+     "tools": "6",
+     "result": "FAIL: count inputs=24 started=24 committed=24 metrics=23; metrics input ids differ from sent inputs: missing ['u0000'] extra []; 23 metrics events carry another unit's index (first: input u0001 unit 1 labelled 0); client issues: ['metrics_unit_index_mismatch']"
+    },
+    {
+     "session": "02-agent",
+     "warm": "0",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "23",
+     "speech_units": "0/None",
+     "tools": "7",
+     "result": "FAIL: count inputs=24 started=24 committed=24 metrics=23; metrics input ids differ from sent inputs: missing ['u0000'] extra []; 23 metrics events carry another unit's index (first: input u0001 unit 1 labelled 0); 1 spoken units without their Token2Wav timing (first ['u0020']); client issues: ['metrics_unit_index_mismatch']"
+    }
+   ]
+  },
+  {
+   "label": "T02-001-agent",
+   "run": "1798846809435887500-T02-001-agent",
+   "load_valid": true,
+   "functional_only": false,
+   "hot_snapshots": [],
+   "foreign_processes": [
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 6.8
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 1.5
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-agent",
+     "warm": "1",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "24",
+     "speech_units": "0/0",
+     "tools": "6",
+     "result": "PASS"
+    },
+    {
+     "session": "01-agent",
+     "warm": "0",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "24",
+     "speech_units": "0/0",
+     "tools": "7",
+     "result": "PASS"
+    },
+    {
+     "session": "02-agent",
+     "warm": "0",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "24",
+     "speech_units": "0/0",
+     "tools": "6",
+     "result": "PASS"
+    }
+   ]
+  },
+  {
+   "label": "T03-001-agent",
+   "run": "1798847076587217000-T03-001-agent",
+   "load_valid": true,
+   "functional_only": false,
+   "hot_snapshots": [],
+   "foreign_processes": [
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 5.8
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 1.4
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-agent",
+     "warm": "1",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "24",
+     "speech_units": "0/0",
+     "tools": "6",
+     "result": "PASS"
+    },
+    {
+     "session": "01-agent",
+     "warm": "0",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "24",
+     "speech_units": "0/0",
+     "tools": "8",
+     "result": "PASS"
+    },
+    {
+     "session": "02-agent",
+     "warm": "0",
+     "inputs": "24",
+     "started": "24",
+     "committed": "24",
+     "metrics": "24",
+     "speech_units": "0/0",
+     "tools": "6",
+     "result": "PASS"
+    }
+   ]
+  },
+  {
+   "label": "T02-002-chat",
+   "run": "1798847304156995700-T02-002-chat",
+   "load_valid": true,
+   "functional_only": false,
+   "hot_snapshots": [],
+   "foreign_processes": [
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 14.8
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 1.3
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-chat",
+     "warm": "1",
+     "inputs": "-",
+     "started": "-",
+     "committed": "-",
+     "metrics": "-",
+     "speech_units": "-/-",
+     "tools": "13",
+     "result": "PASS"
+    },
+    {
+     "session": "01-chat",
+     "warm": "0",
+     "inputs": "-",
+     "started": "-",
+     "committed": "-",
+     "metrics": "-",
+     "speech_units": "-/-",
+     "tools": "12",
+     "result": "PASS"
+    },
+    {
+     "session": "02-chat",
+     "warm": "0",
+     "inputs": "-",
+     "started": "-",
+     "committed": "-",
+     "metrics": "-",
+     "speech_units": "-/-",
+     "tools": "12",
+     "result": "PASS"
+    }
+   ]
+  },
+  {
+   "label": "T03-002-chat",
+   "run": "1798847530944848300-T03-002-chat",
+   "load_valid": true,
+   "functional_only": false,
+   "hot_snapshots": [],
+   "foreign_processes": [
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 8.7
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 1.3
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-chat",
+     "warm": "1",
+     "inputs": "-",
+     "started": "-",
+     "committed": "-",
+     "metrics": "-",
+     "speech_units": "-/-",
+     "tools": "12",
+     "result": "PASS"
+    },
+    {
+     "session": "01-chat",
+     "warm": "0",
+     "inputs": "-",
+     "started": "-",
+     "committed": "-",
+     "metrics": "-",
+     "speech_units": "-/-",
+     "tools": "13",
+     "result": "PASS"
+    },
+    {
+     "session": "02-chat",
+     "warm": "0",
+     "inputs": "-",
+     "started": "-",
+     "committed": "-",
+     "metrics": "-",
+     "speech_units": "-/-",
+     "tools": "12",
+     "result": "PASS"
+    }
+   ]
+  },
+  {
+   "label": "F-T02-002-agent",
+   "run": "1798842646306834800-F-T02-002-agent",
+   "load_valid": false,
+   "functional_only": true,
+   "hot_snapshots": [
+    {
+     "pid": "70636",
+     "engtype": "3d",
+     "pct": 6.93,
+     "phase": "before"
+    }
+   ],
+   "foreign_processes": [
+    {
+     "pid": "70636",
+     "name": "OLED Care Screensaver.scr",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 10.8
+    },
+    {
+     "pid": "4",
+     "name": "System",
+     "engines": [
+      "copy"
+     ],
+     "max_pct": 9.8
+    },
+    {
+     "pid": "51804",
+     "name": "ZCode.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 5.2
+    },
+    {
+     "pid": "17668",
+     "name": "msedgewebview2.exe",
+     "engines": [
+      "3d"
+     ],
+     "max_pct": 2.4
+    }
+   ],
+   "validation": [
+    {
+     "session": "00-agent",
+     "warm": "1",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "11",
+     "result": "FAIL: 1 spoken units without their Token2Wav timing (first ['u0014'])"
+    },
+    {
+     "session": "01-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "11",
+     "result": "PASS"
+    },
+    {
+     "session": "02-agent",
+     "warm": "0",
+     "inputs": "19",
+     "started": "19",
+     "committed": "19",
+     "metrics": "19",
+     "speech_units": "0/0",
+     "tools": "12",
+     "result": "PASS"
+    }
+   ]
+  }
+ ],
+ "comparisons": {
+  "001-T01-vs-T02": "fix does not change performance: commit mean ratio 1.017 (upper95 1.027), p50 1.014",
+  "002-T02-vs-T03": "G01: commit mean 17129 -> 12847 ms (0.750, upper95 0.757), p50 0.771, p95 0.768; first signal p50 7329 -> 3215 ms",
+  "001-T02-vs-T03": "G01: commit mean 12351 -> 6704 ms (0.543, upper95 0.576), p50 0.514",
+  "002-chat-T02-vs-T03": "G01 plain duplex: signal mean 10262 -> 6718 ms (0.655, upper95 0.686)"
+ },
+ "caveats": [
+  "T01b-002-agent is INVALID for timing (agent UI ZCode.exe + dwm.exe 3D load on the same adapter, 4 samples >= 5%); the 002-speed fix-equivalence pair needs a rerun",
+  "warm sessions of T02 show one spoken unit with cost_token2wav_ms = null (the Token2Wav attribution defect, metrics-t2w.patch); T03's warm session did not hit it",
+  "the agent-mode 'first signal' is per unit inside a 19-unit session and includes the queue of the pipeline; it is not the same quantity as the Mac single-turn first PCM"
+ ]
+}
