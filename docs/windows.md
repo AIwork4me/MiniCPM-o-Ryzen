@@ -12,6 +12,8 @@
 
 Windows x64 建议使用短路径，例如 D:\src\MiniCPM-o-Ryzen。用 Visual Studio 2022 x64 Native Tools 终端或已加载 MSVC 环境的 PowerShell。准备 Git、Python 3.10+、Node.js 22.23.3、pnpm 11.7.0、CMake、Ninja、MSVC C++、Windows SDK 和 curl。HIP 需要与驱动匹配的 AMD HIP SDK、clang/clang++、hipBLAS、rocBLAS。检查 HIP_PATH。Vulkan 需要 SDK 及 glslc。不要覆盖机器现有 Python/ROCm 环境。
 
+HIP 工具链在本机使用 THE ROCK 的 ROCm 10.2 gfx1151 Windows 发行版（官方 tarball `therock-dist-windows-gfx1151-10.2.0.tar.gz`，来自 stable.repo.amd.com），解压到 `.local\toolchain\rocm`。要点：clang/clang++/lld 在 `lib\llvm\bin`（AMD clang 24，MSVC ABI）；hipBLAS/rocBLAS 在 `lib`；构建和 serve 都要设 `HIP_PATH` 指向该目录，PATH 前置 `bin` 与 `lib\llvm\bin`。若 clang 报 cannot find ROCm device library，按上游文档设置 `HIP_DEVICE_LIB_PATH=%HIP_PATH%\lib\llvm\amdgcn\bitcode`。MSVC 头文件来自 VS 2022 Build Tools（vcvars64.bat），构建必须在加载了 MSVC 环境的终端执行。注意 conda 环境可能带有同名 hipconfig，doctor 已按 HIP_PATH 区分。
+
 先运行 `python ryzen.py doctor` 查看设备、驱动、工具可见性与空间。该命令只检测，不安装依赖。10 个组件共 24,663,487,616 字节，建议给源码、依赖和构建预留额外空间。若已有权重，传入含主 GGUF 与四个子目录的父目录。示例使用本地路径，按实际修改。
 
 ```powershell

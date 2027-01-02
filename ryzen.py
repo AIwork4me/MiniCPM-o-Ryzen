@@ -28,7 +28,11 @@ def git(where, *args):
     return run(["git", *args], where, capture_output=True, text=True).stdout.strip()
 
 
-def checkout(dest, repo, ref):
+def engine_patches(prefix):
+    return sorted((ROOT / "patches").glob(prefix + "-*.patch")) if (ROOT / "patches").is_dir() else []
+
+
+def checkout(dest, repo, ref, prefix):
     url = f"https://github.com/OpenBMB/{repo}.git"
     if not (dest / ".git").is_dir():
         if dest.exists() and any(dest.iterdir()):
@@ -49,19 +53,55 @@ def checkout(dest, repo, ref):
         raise RuntimeError(f"HEAD changed in {dest}. Review changes and pin explicitly.")
     if not marker.exists() and len(ref)!=40:
         # Handle a previously interrupted clone, including detached HEAD.
-        line = git(dest,"ls-remote","--tags","origin","refs/tags/"+ref,"refs/tags/"+ref+"^{}")
-        if not line or line.splitlines()[-1].split()[0]!=actual:
-            raise RuntimeError("Desktop tag mismatch")
+        # A tag mismatch or unreachable ls-remote is only tolerated when the
+        # working tree hash equals the pinned upstream tree: every file is
+        # then byte-identical even if the reconstructed commit object differs
+        # in unverifiable metadata.
+        expect_tree = LOCK.get("desktop_tree") if repo == "CPM-o-Desktop" else None
+        head_tree = git(dest,"rev-parse","HEAD^{tree}")
+        tag_ok = False
+        try:
+            line = git(dest,"ls-remote","--tags","origin","refs/tags/"+ref,"refs/tags/"+ref+"^{}")
+            tag_ok = bool(line) and line.splitlines()[-1].split()[0]==actual
+        except sp.CalledProcessError:
+            print(f"{repo}: ls-remote unreachable, falling back to tree pin")
+        if not tag_ok:
+            if not (expect_tree and head_tree == expect_tree):
+                raise RuntimeError("Desktop tag mismatch")
+            print(f"{repo}: commit metadata differs, tree verified {head_tree}")
     marker.write_text(actual+"\n", encoding="ascii")
     print(repo, actual)
-    if git(dest,"status","--porcelain","--untracked-files=no"):
-        raise RuntimeError(f"Review tracked patches in {dest} before using a stock build.")
+    patches = engine_patches(prefix)
+    dirty = bool(git(dest,"status","--porcelain","--untracked-files=no"))
+    if not dirty and patches:
+        for patch in patches:
+            run(["git","apply",str(patch)], dest)
+        print("applied patches:", ", ".join(p.name for p in patches))
+    elif dirty:
+        # The only tolerated deviation from the pinned upstream commit is this
+        # repository's reviewed patch set, i.e. the tree must revert cleanly.
+        if not patches or any(sp.run(["git","apply","--check","-R",str(p)],
+                                     cwd=dest, capture_output=True).returncode for p in patches):
+            raise RuntimeError(f"Review tracked patches in {dest} before using a stock build.")
+
+
+def hip_source():
+    """Distinguish a real HIP install from unrelated conda hipconfig scripts."""
+    path = os.environ.get("HIP_PATH") or ""
+    if path and (Path(path)/"bin"/"hipconfig.exe").is_file():
+        return path, "HIP_PATH"
+    where = shutil.which("hipconfig")
+    if where and "conda" not in where.lower() and (Path(where).parent.parent/"bin"/"hipcc.exe").exists():
+        return str(Path(where).parent.parent), "PATH"
+    return "", "missing"
 
 
 def doctor():
+    hip_path, hip_origin = hip_source()
     report = {"os":platform.system(), "arch":platform.machine(),
               "python": platform.python_version(),
               "free_GiB":round(shutil.disk_usage(ROOT).free/GIB, 1),
+              "hip_path":hip_path, "hip_source":hip_origin,
               "found":{x:bool(shutil.which(x)) for x in
                        ("git","node","pnpm","cmake","ninja","cl","clang++","hipconfig","vulkaninfo","glslc","curl","gh")}}
     if os.name == "nt":
@@ -130,7 +170,7 @@ def flags(backend):
 
 
 def build(backend, jobs):
-    checkout(ENGINE,"llama.cpp-omni",LOCK["engine"])
+    checkout(ENGINE,"llama.cpp-omni",LOCK["engine"],"engine")
     out = HOME / ("build-"+backend)
     env = os.environ.copy()
     if backend=="hip" and env.get("HIP_PATH"):
@@ -141,12 +181,14 @@ def build(backend, jobs):
 
 
 def desktop():
-    checkout(DESK,"CPM-o-Desktop",LOCK["desktop"])
+    checkout(DESK,"CPM-o-Desktop",LOCK["desktop"],"desktop")
     pnpm=shutil.which("pnpm.cmd") or shutil.which("pnpm")
     if not pnpm:
         raise RuntimeError("Install pnpm 11.7.0 and Node 22.23.3 per upstream")
-    run([pnpm,"install","--frozen-lockfile"],DESK)
-    run([pnpm,"-r","build"],DESK)
+    # The upstream build scripts use POSIX shell syntax; emulate one on Windows.
+    emulate=[] if os.name!="nt" else ["--config.shell-emulator=true"]
+    run([pnpm,*emulate,"install","--frozen-lockfile"],DESK)
+    run([pnpm,*emulate,"-r","build"],DESK)
     for path in ["packages/admin-server/dist/o55/gateway.js","packages/admin-server/dist/index.js",
                  "apps/admin-web/dist/index.html"]:
         if not (DESK/path).is_file():
@@ -176,6 +218,15 @@ def serve(args):
     exe = HOME / ("build-"+args.backend) / "bin" / ("llama-omni-server.exe" if os.name=="nt" else "llama-omni-server")
     if not exe.is_file():
         raise RuntimeError("Build the requested engine first")
+    if args.backend=="hip" and os.name=="nt" and os.environ.get("HIP_PATH"):
+        # Windows resolves DLLs from System32 before PATH, silently swapping
+        # the driver's HIP runtime for the one this build targets. Ship the
+        # matched runtime next to the executable.
+        hip_bin = Path(os.environ["HIP_PATH"])/"bin"
+        for dll in ("amdhip64_7.dll","rocblas.dll","hipblas.dll"):
+            src, dst = hip_bin/dll, exe.parent/dll
+            if src.is_file() and not dst.exists():
+                shutil.copy2(src, dst)
     weights(args.models,args.hub,False)
     for port in (19095,8066,46300,8765):
         with socket.socket() as sock:

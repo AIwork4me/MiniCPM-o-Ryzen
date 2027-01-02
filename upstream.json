@@ -1,6 +1,7 @@
 {
   "source": "https://github.com/OpenBMB/CPM-o-Desktop/blob/v0.2.75/packages/admin-server/src/o55/hubs.ts",
   "desktop": "v0.2.75",
+  "desktop_tree": "36ea1bb05f88fd70be36ff935cabd7ed3686d0ac7f3fabd5a0340492ab6e1294",
   "engine": "de250a94fbeb31711891e702b12963002bf676a7",
   "weights": {
     "modelscope": "https://modelscope.cn/models/openbmb/MiniCPM-o-5_5-gguf/resolve/c60323f8aedbf105ccee85a596b975ecf7e0cba0",
