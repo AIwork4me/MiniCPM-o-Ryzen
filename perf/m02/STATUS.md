@@ -107,3 +107,10 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 - **进行中**：构建链 2（`m02-t03v2-gs` ✓ `cec8ef97…`、`m02-t02v2-gs`、`m02-t03v2-knobs`、`m02-g01g02-v2`、`m02-t03v2-wmma`、`m02-attrib-g01-v2`，全部 v2 + graph-stats）→ GPU 链 2（`.local/m02/gpu2_chain.sh`：GS 图计数、KN-DEF/OFF、D00 llama-bench、GS-T02、G01G02、WMMA、chat 定版、B0/T02-old + 新客户端（开销与 T01b）、switch、x3、ATTRIB）。
 - OpenVINO APM 补丁已重建并通过语法检查（`ov-apm.patch`，`inputs_size()` 在 2026.x 已移除）；**P2 性能实验按任务书等 G-BEST 冻结后再开**。30 分钟回放包 `.local/m02/packets/002-speed-30min.json`（1 805 单元）已生成。
 - 续跑：`cat .local/m02/build-chain-v2b.log .local/m02/gpu2-chain.log`；分析命令见 §9；账本 `python perf/m02/ledger.py append <run> …`。
+
+### M02.2 检查点更新（ZCode，2027-01-02 19:15，提交 `801f4a9`）
+
+- **根因**：HIP 构建的 ggml 后端注册名是 `GGML_CUDA_NAME`="ROCm"，O5 的 `omni_o5_enable_cuda_graph_variants()` 用 `ggml_backend_reg_by_name("CUDA")` 查找 → 空指针静默返回 → **8060S 上图变体键从未启用过**（这也是链 2 计数器一行都没打印的原因）。`rocm-reg-name.patch` 修复查找（`OMNI_O5_CUDA_GRAPH_VARIANTS=0` 可回到旧行为，同二进制 A/B）；`graph-module.patch` 提供按模块开关（`OMNI_O5_GRAPH_LLM` / `OMNI_O5_GRAPH_SPEECH`）。构建链 3 → GPU 链 3 做五臂对照。
+- **链 2 有效结论**（账本 36 条）：G02 在 G01 之上 commit 均值 0.866（上界 0.880，2 对），wall_clock 0.927 → 进入候选链；`GGML_M02_MMVQ_OFF=1`（小批量改走 MMQ）更慢 1.125 → 默认 MMVQ 正确，否决；Chat 定版 G01 wall_clock 0.757（上界 0.784）、首信号 0.559，**Chat 每单元服务时间 1 680 → 1 270 ms，发送期积压斜率 +22.5 → +14~16/min**；T01b 重跑按设计 INVALID（复现 19/19/19/18），索引修复无可测开销；同二进制早晚批次漂移 ~9%，只有同批次配对算数。
+- **归因运行**（`OMNI_ATTRIB_SYNC=1`）：预填充真实设备时间 **608 ms/单元**（普通构建看到的 49 ms 只是入队）；同步后 spoken **60 ms/token**，非同步 85–91 → 差值是 LLM 与 Talker/声码器的 GPU 争用；non-spoken 85–87 ms/步。MMQ trace：18 840 次发射全是预填充（解码全 MMVQ），**每专家 ~3 token 对最小 tile 16**。
+- 待办：链 3 结果 → 图结论 → G-BEST 冻结（≥10 对交替）→ 30 分钟会话 → P2 OpenVINO → 验收 → 文档。
