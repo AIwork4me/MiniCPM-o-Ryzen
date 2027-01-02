@@ -100,9 +100,11 @@ def gpu_busy(sample_s=2):
         return None
 
 
-def bench(folder, work, mode, warm, reps, interval, timeout, quiet):
+def bench(folder, work, mode, warm, reps, interval, timeout, quiet, inputs=None):
     env = dict(os.environ, M02_BENCH_PORT=str(args.port), M02_BENCH_QUIET=str(quiet), M02_BENCH_SLICES=str(args.slices),
                M02_BENCH_MAX_EVENTS=str(args.max_events))
+    if inputs:
+        env["M02_BENCH_INPUTS"] = str(inputs)
     cmd = ["node", "perf/m02/bench.mjs", str(folder), work, mode, str(warm), str(reps), str(interval)]
     with (folder / f"client-{mode}-{warm}-{reps}.log").open("wb") as log:
         try:
@@ -143,7 +145,8 @@ def trial(args):
         "command": e000.command(Path("<bin>"), Path("<models>"), args.port, args.server_arg),
         "toggles": dict(kv.split("=", 1) for kv in args.set), "vendor_env": e000.vendor_keys(env),
         "input_sha256": perf.sha(packet), "reference_sha256": perf.sha(e000.REFERENCE), "model_sha256": model_digest(args.models),
-        "work": args.work, "sessions": sessions, "interval_ms": args.interval, "port": args.port, "timeout_s": args.timeout, "max_events": args.max_events,
+        "work": args.work, "sessions": ([{"mode": args.warm_mode or sessions[0]["mode"], "warm": True, "warm_packet": True}] if args.warm_packet else []) + sessions,
+        "interval_ms": args.interval, "port": args.port, "timeout_s": args.timeout, "max_events": args.max_events, "warm_packet_sha256": perf.sha(args.warm_packet) if args.warm_packet else None,
         "runner_sha256": perf.sha(Path(__file__)), "bench_sha256": perf.sha(ROOT / "perf/m02/bench.mjs"),
         "agent": os.environ.get("M02_AGENT") or "agent", "slices": args.slices,
         "fc_bench_sha256": perf.sha(ROOT / "scripts/fc-bench.mjs"), "engines_running": e000.engines(),
@@ -213,7 +216,30 @@ def trial(args):
                     sampling = threading.Event()
                     if args.metrics:
                         sampler.start(proc.pid, folder / "metrics.csv", args.metrics_interval, sampling)
-                    for n, s in enumerate(sessions):
+                    warm_failed = False
+                    if args.warm_packet:
+                        # a short warm-up session from another packet, same process, never counted
+                        shutil.copy2(args.warm_packet.resolve(), folder / "warm-inputs.json")
+                        wmode = args.warm_mode or sessions[0]["mode"]
+                        wtimeout = max(600, (len(json.loads(args.warm_packet.read_text(encoding="utf-8"))) * args.interval // 1000) * 8 + 120)
+                        wcode = bench(folder, args.work, wmode, 0, 1, args.interval, wtimeout, args.quiet, folder / "warm-inputs.json")
+                        wpath = folder / f"session-{wmode}-0.json"
+                        wrow = {"n": 0, "mode": wmode, "warm": True, "client_exit": wcode, "warm_packet": True}
+                        if wpath.is_file():
+                            wdata = json.loads(wpath.read_text(encoding="utf-8"))
+                            wdata["warm"] = True
+                            perf.write(folder / f"session-00-{wmode}.json", wdata)
+                            wpath.unlink()
+                            (folder / f"summary-{wmode}.json").unlink(missing_ok=True)
+                            wrow.update(completed=wdata.get("completed"), failure=wdata.get("failure"), init_ms=wdata.get("init_ms"),
+                                        session_config=wdata.get("session_config"), summary=wdata.get("summary"))
+                        result["sessions"].append(wrow)
+                        print(json.dumps(e000.scrub({k: v for k, v in wrow.items() if k not in ("summary",)}), ensure_ascii=False)[:600], flush=True)
+                        if not wrow.get("completed"):
+                            result["failure"] = "warm-up session failed"
+                            warm_failed = True
+                    for n, s in enumerate([] if warm_failed else sessions):
+                        n = n + (1 if args.warm_packet else 0)
                         box = {}
                         started = time.monotonic()
                         worker = threading.Thread(target=lambda s=s, n=n, box=box: box.update(
@@ -244,7 +270,7 @@ def trial(args):
                             break
                         if proc.exit is not None:
                             break
-                    result["stage_completed"] = all(s.get("completed") for s in result["sessions"]) and len(result["sessions"]) == len(sessions) and proc.exit is None
+                    result["stage_completed"] = all(s.get("completed") for s in result["sessions"]) and len(result["sessions"]) == len(sessions) + (1 if args.warm_packet else 0) and proc.exit is None
                 proc.pump(args.settle if proc.exit is None else 0)
                 if args.metrics:
                     sampling.set()
@@ -295,6 +321,8 @@ def main():
     parser.add_argument("--models", type=Path, default=r.HOME / "models")
     parser.add_argument("--timeout", type=int, default=None,
                         help="per session, seconds; default: max(600, 8 x the input cadence span + 120) so a 30-minute replay is not cut at 10 minutes")
+    parser.add_argument("--warm-packet", type=Path, help="run one warm-up session from this packet in the same process before the measured sessions (for long replays)")
+    parser.add_argument("--warm-mode", choices=("chat", "agent"), help="mode of the warm-up session (default: the first measured session's mode)")
     parser.add_argument("--max-events", type=int, default=200000,
                         help="client event rows kept per session (M02_BENCH_MAX_EVENTS); the default 20000 truncated a 30-minute replay")
     parser.add_argument("--health", type=int, default=300)

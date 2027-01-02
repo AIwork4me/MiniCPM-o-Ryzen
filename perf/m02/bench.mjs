@@ -227,7 +227,7 @@ async function main(){
   const {work,manifest,parity}=readScene(id);
   const reference=fs.readFileSync(join(root,'.local/engine/tools/omni/assets/default_ref_audio/default_ref_audio.wav'));
   if(reference.toString('ascii',0,4)!=='RIFF')throw Error('Reference audio required');
-  const inputs=JSON.parse(fs.readFileSync(join(folder,'inputs.json'),'utf8'));
+  const inputs=JSON.parse(fs.readFileSync(process.env.M02_BENCH_INPUTS||join(folder,'inputs.json'),'utf8'));
   const all=[];
   for(let i=0;i<Number(warm)+Number(reps);i++){
     let result;
