@@ -1,0 +1,19 @@
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -2822,4 +2822,7 @@
+     if (use_cuda) {
+         w.backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, NULL);
++        if (!w.backend) {
++            w.backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
++        }
+         if (!w.backend) {
+             w.backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, NULL);
+@@ -2952,4 +2955,7 @@
+     if (use_cuda) {
+         model.backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, NULL);
++        if (!model.backend) {
++            model.backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
++        }
+         if (!model.backend) {
+             model.backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_CPU, NULL);
