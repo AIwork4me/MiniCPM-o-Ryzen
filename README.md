@@ -4,7 +4,11 @@
 
 **当前状态**　[E000 实测](perf/e000/MATRIX.md)已在 Windows 和 Radeon 8060S 上完成 MiniCPM-o 5.5 引擎的音视频回放、工具调用与语音输出。[Desktop 首次对话](reviews/m01-desktop-first.md)已在同一台机器上走通真实页面、本地推理、语音输出、工具调用与回执、会话释放；真人听感待本人体验。
 
-## 先试 Desktop 本地对话
+## Windows 原生语音窗口
+
+在已部署 #10 的机器上，双击 [windows-native/start.cmd](windows-native/start.cmd) 构建并打开独立的 `CPMoRyzen.exe`。可在服务加载期间单独测试麦克风和扬声器。此入口直接使用 Windows 的声音设备，通话通过本机 Desktop Core，不启动 Chrome。详见[原生客户端说明](windows-native/README.md)和[真机任务](missions/01-windows-native.md)。这条路径的真人采音和通话体验待验证。
+
+## 旧版浏览器入口
 
 已有 #8 的 B0-fixed 引擎和 #6 的 Desktop 源码时，按 [首次对话任务](missions/01-desktop-first.md) 编译桌面组件，运行 `python desktop_first.py --check` 和 `python desktop_first.py --smoke`。准备好后双击 [start-desktop.cmd](start-desktop.cmd)。它会打开上游 Desktop 网页、耗时卡和演示台。由本人接通麦克风和选择共享内容。Desktop 可在本机保存语音与转写。关闭用 [stop-desktop.cmd](stop-desktop.cmd)，或在启动器窗口按 Ctrl+C。
 
