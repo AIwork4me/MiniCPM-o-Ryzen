@@ -95,17 +95,19 @@ SAME = ("input_sha256", "input_ids", "work", "reference_sha256", "bench_sha256",
 
 def pair_runs(baseline, candidate, mode, variable_toggle=None):
     """Returns dict(ok, mismatches, warnings, downgraded, pairs, failed, alternating). baseline/candidate: lists of
-    folders. variable_toggle: the one environment key that is the variable under test (an A/B on one
-    binary, e.g. GGML_M02_MMVQ_OFF); it may differ and is reported as the variable, and the binary
-    must be the same on both sides."""
+    folders. variable_toggle: the environment key(s) that are the variable under test (an A/B on one
+    binary, e.g. GGML_M02_MMVQ_OFF; several keys as "A,B" for a multi-arm switch); they may differ and
+    are reported as the variable, and the binary must be the same on both sides."""
+    keys = [k for k in (variable_toggle or "").split(",") if k]
+    variable_toggle = keys or None
     bases = [contract(Path(f), mode) for f in baseline]
     cands = [contract(Path(f), mode) for f in candidate]
     out = {"mode": mode, "mismatches": [], "warnings": [], "downgraded": [], "pairs": [], "failed": [], "ok": True}
     ref = bases[0]
     def same_value(c, key):
         if variable_toggle and key in ("toggles", "vendor_env"):
-            # drop the variable under test from the comparison; every other toggle must still match
-            return {k: v for k, v in (c[key] or {}).items() if k != variable_toggle}
+            # drop the variable(s) under test from the comparison; every other toggle must still match
+            return {k: v for k, v in (c[key] or {}).items() if k not in keys}
         return c[key]
     for side in ("baseline", "candidate"):
         for c in (bases if side == "baseline" else cands):
@@ -126,9 +128,9 @@ def pair_runs(baseline, candidate, mode, variable_toggle=None):
             if c["planned_measured"] is not None and len(measured) != c["planned_measured"]:
                 out["mismatches"].append(f"planned measured sessions: {c['folder']} planned {c['planned_measured']} present {len(measured)}")
     if variable_toggle:
-        values = {side: [(c["toggles"] or {}).get(variable_toggle) for c in cs] for side, cs in (("baseline", bases), ("candidate", cands))}
-        out["variable_toggle"] = {"key": variable_toggle, "values": values}
-        if len({str(v) for vs in values.values() for v in vs}) < 2:
+        values = {side: [{k: (c["toggles"] or {}).get(k) for k in keys} for c in cs] for side, cs in (("baseline", bases), ("candidate", cands))}
+        out["variable_toggle"] = {"key": ",".join(keys), "keys": keys, "values": values}
+        if all(len({str(v[k]) for vs in values.values() for v in vs}) < 2 for k in keys):
             out["mismatches"].append(f"variable_toggle {variable_toggle} does not differ between the sides")
         binaries = {(c["variable"]["exe_sha256"], c["variable"]["engine_dirty_sha256"]) for c in bases + cands}
         if len(binaries) != 1:

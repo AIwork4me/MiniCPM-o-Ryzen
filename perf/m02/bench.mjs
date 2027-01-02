@@ -86,12 +86,13 @@ export function initDigest(payload){
 
 // Backlog curve from the client's own bookkeeping: at every second of the replay, how many inputs
 // had been sent and not yet answered (echoed by the engine in any form). A queue that only grows
-// shows as a rising line; its slope is the per-minute growth.
+// shows as a rising line; its slope is the per-minute growth. echo_ms is a latency (relative to
+// the send), so an input is outstanding from send_ms until send_ms + echo_ms.
 export function backlogCurve(rows,spanMs,stepMs=1000){
   const pts=[];
   for(let t=stepMs;t<=spanMs;t+=stepMs){
     let n=0;
-    for(const r of rows)if(r.send_ms!=null&&r.send_ms<=t&&(r.echo_ms==null||r.echo_ms>t))n++;
+    for(const r of rows)if(r.send_ms!=null&&r.send_ms<=t&&(r.echo_ms==null||r.send_ms+r.echo_ms>t))n++;
     pts.push([t,n]);
   }
   return pts;

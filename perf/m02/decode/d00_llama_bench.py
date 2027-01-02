@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]  # perf/m02/decode/ -> repo root
 spec = importlib.util.spec_from_file_location("run_e000", ROOT / "perf" / "e000" / "run_e000.py")
 e000 = importlib.util.module_from_spec(spec)
 sys.path.insert(0, str(ROOT))

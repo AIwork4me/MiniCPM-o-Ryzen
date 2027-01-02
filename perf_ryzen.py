@@ -65,9 +65,19 @@ PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            "m02-t03v2-wmma":"m02/patches/apm-fix+g01+metrics+v2+gs.patch",
            # Attribution build, never a comparison arm: segment device sync (OMNI_ATTRIB_SYNC=1) + MMQ
            # dispatch / expert histogram trace (GGML_CUDA_MMQ_TRACE=<csv>) on the G01 measurement build.
-           "m02-attrib-g01-v2":"m02/patches/apm-fix+g01+metrics+v2+gs+attrib+trace.patch"}
+           "m02-attrib-g01-v2":"m02/patches/apm-fix+g01+metrics+v2+gs+attrib+trace.patch",
+           # Per-module graph switch (graph-module.patch): OMNI_O5_GRAPH_LLM=0 / OMNI_O5_GRAPH_SPEECH=0 run that
+           # module thread eager; the four-arm graph comparison on one binary.
+           "m02-t03v2-gs-gmod":"m02/patches/apm-fix+g01+metrics+v2+gs+gmod.patch",
+           # v2 + graph-stats + graph-module + rocm-reg-name (the O5 graph variant switch finally finds the ROCm
+           # registry on HIP; OMNI_O5_CUDA_GRAPH_VARIANTS=0 restores the old behaviour on the same binary).
+           "m02-t03v2-gs2":"m02/patches/apm-fix+g01+metrics+v2+gs+gmod+regn.patch",
+           "m02-g01g02-v2-gs2":"m02/patches/apm-fix+g01+g02+metrics+v2+gs+gmod+regn.patch",
+           "m02-t02v2-gs2":"m02/patches/apm-fix+metrics+v2+gs+gmod+regn.patch",
+           "m02-t03v2-gs2-wmma":"m02/patches/apm-fix+g01+metrics+v2+gs+gmod+regn.patch"}
 CMAKE_EXTRA = {"m02-t03-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
                "m02-t03v2-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
+               "m02-t03v2-gs2-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
                "m02-t03-ovapm":["-DENABLE_OV_APM=ON","-DOV_ROOT=" + (Path(__file__).resolve().parent / ".local/m02/venv-ov/Lib/site-packages/openvino").as_posix()],
                "m02-t03-ort":["-DENABLE_ORT_VISION=ON","-DORT_ROOT=C:/Program Files/RyzenAI/1.7.1/onnxruntime"]}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present

@@ -1,0 +1,14 @@
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index e5d2f14..b78a57e 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -6443,6 +6443,9 @@ static void omni_o5_enable_cuda_graph_variants() {
+         return;
+     }
+     ggml_backend_reg_t reg = ggml_backend_reg_by_name("CUDA");
++    if (reg == nullptr) {
++        reg = ggml_backend_reg_by_name("ROCm");  // M02: a HIP build registers as GGML_CUDA_NAME = "ROCm"; this switch never took effect on AMD
++    }
+     if (reg == nullptr) {
+         return;
+     }

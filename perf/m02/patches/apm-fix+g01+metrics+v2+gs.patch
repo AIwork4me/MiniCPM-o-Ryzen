@@ -172,7 +172,7 @@ index 3e0ee52..fbc2b30 100644
              cur = ggml_gelu(ctx0, cur);
  
 diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
-index 5abce0f..838d9ce 100644
+index 5abce0f..52e8715 100644
 --- a/tools/omni/omni.cpp
 +++ b/tools/omni/omni.cpp
 @@ -6085,6 +6085,12 @@ static bool enqueue_tts(omni_context * ctx, std::unique_ptr<LLMOut> out) {
@@ -188,7 +188,7 @@ index 5abce0f..838d9ce 100644
  static bool duplex_prefill(omni_context * ctx_omni,
                             const std::string & aud_fname,
                             const std::string & img_fname,
-@@ -6398,6 +6404,21 @@ std::shared_ptr<omni_models> omni_models_load(struct common_params * params,
+@@ -6398,6 +6404,22 @@ std::shared_ptr<omni_models> omni_models_load(struct common_params * params,
      return models;
  }
  
@@ -196,6 +196,7 @@ index 5abce0f..838d9ce 100644
 +// eager / warmup / disabled / incompatible split / incompatible mul_mat_id). Printed per FC unit.
 +static void omni_print_graph_counters() {
 +    ggml_backend_reg_t reg = ggml_backend_reg_by_name("CUDA");
++    if (!reg) reg = ggml_backend_reg_by_name("ROCm");  // HIP builds register as GGML_CUDA_NAME = "ROCm"
 +    if (!reg) return;
 +    using getter_t = void (*)(uint64_t *, int);
 +    static getter_t getter = (getter_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cuda_get_graph_counters");
@@ -210,7 +211,7 @@ index 5abce0f..838d9ce 100644
  // O5 only: let ggml-cuda cache CUDA graphs per graph structure (decode with and
  // without the embeddings output, TTS prefill and decode each keep their own
  // graph instead of overwriting each other). Same kernels, fewer eager steps and
-@@ -8823,7 +8844,8 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
+@@ -8823,7 +8845,8 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
          n_past_tts = 0;
      };
      uint64_t generation = ctx_omni->tts_thread_info->audio_generation.load();
@@ -220,7 +221,7 @@ index 5abce0f..838d9ce 100644
          if (skip_wave) return;
          if (!ctx_omni->t2w_thread_info) {
              if (std::getenv("OMNI_T2W_DEBUG")) {
-@@ -8855,6 +8877,8 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
+@@ -8855,6 +8878,8 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
              out->retry_start  = retry_start;
              out->round_idx    = round_idx;
              out->unit_index   = unit_idx;
@@ -229,7 +230,7 @@ index 5abce0f..838d9ce 100644
              ctx_omni->t2w_thread_info->queue.push(out);
          }
          // Video admission may also be waiting on this condition.
-@@ -8976,7 +9000,10 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
+@@ -8976,7 +9001,10 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
  
          std::vector<int> tokens;
          std::vector<int32_t> packet;
@@ -240,7 +241,7 @@ index 5abce0f..838d9ce 100644
              std::vector<float> logits(num_audio_tokens);
              const float temperature = ctx_omni->tts_temperature > 0.0f ? ctx_omni->tts_temperature : 1.0f;
              for (int t = 0; t < max_new && !ctx_omni->break_event.load() &&
-@@ -9058,10 +9085,11 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
+@@ -9058,10 +9086,11 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
                             combined >= 10 && combined < omni::flow::Token2Mel::kDt;
          first_pending = turn_start && !end_of_turn && ok && tokens.size() < 10 ? int(tokens.size()) : -1;
          if (retry) print_with_timestamp("[speech] retry_first unit=%d\n", unit_idx);
@@ -255,7 +256,7 @@ index 5abce0f..838d9ce 100644
              print_with_timestamp("[prof] tts unit=%d n_text=%d cond=%d n_audio=%d talker_ms=%.1f end=%d start=%d\n",
                                   unit_idx, n_text, n_cond, (int) tokens.size(), talker_ms,
                                   (int) end_of_turn, (int) turn_start);
-@@ -11561,11 +11589,20 @@ static void t2w_thread_func_o5(omni_context * ctx) {
+@@ -11561,11 +11590,20 @@ static void t2w_thread_func_o5(omni_context * ctx) {
                  break;
              }
              if (ctx->break_event.load()) {
@@ -276,7 +277,7 @@ index 5abce0f..838d9ce 100644
                  if (!session.abort_turn()) {
                      LOG_ERR("O5 T2W abort failed\n");
                      ctx->audio_failed.store(true);
-@@ -11687,8 +11724,13 @@ static void t2w_thread_func_o5(omni_context * ctx) {
+@@ -11687,8 +11725,13 @@ static void t2w_thread_func_o5(omni_context * ctx) {
              new_turn = event->is_final;
          }
          if (ctx->unit_timing_cb) {
@@ -292,7 +293,7 @@ index 5abce0f..838d9ce 100644
          }
      }
  }
-@@ -12332,6 +12374,14 @@ static void duplex_encoder_thread_func(omni_context * ctx_omni, common_params *
+@@ -12332,6 +12375,14 @@ static void duplex_encoder_thread_func(omni_context * ctx_omni, common_params *
              "[prof] encoder index=%d VPM=%.1fms APM=%.1fms wall=%.1fms parallel_savings=%.1fms\n",
              req->index, vpm_ms, apm_ms, enc_wall_ms,
              (vpm_ms + apm_ms) - enc_wall_ms);
@@ -307,7 +308,7 @@ index 5abce0f..838d9ce 100644
  
          req.reset();
  
-@@ -12879,6 +12929,9 @@ static O5FusedPrefill duplex_do_prefill_one_fused(omni_context * ctx_omni, commo
+@@ -12879,6 +12930,9 @@ static O5FusedPrefill duplex_do_prefill_one_fused(omni_context * ctx_omni, commo
          ctx_omni->n_past - n_past_0, g_prefill_prof.n_tokens, ms,
          g_prefill_prof.decode_ms, g_prefill_prof.slide_ms, g_prefill_prof.n_calls,
          ms - g_prefill_prof.decode_ms - g_prefill_prof.slide_ms);
@@ -317,7 +318,7 @@ index 5abce0f..838d9ce 100644
      // Optional logits fingerprint for bitwise A/B checks.
      if (const char * h = std::getenv("OMNI_LOGIT_FINGERPRINT"); h && *h && *h != '0') {
          const float * lg = llama_get_logits_ith(ctx_omni->ctx_llama, -1);
-@@ -13756,6 +13809,8 @@ static bool duplex_decode_non_spoken_o5(omni_context * ctx_omni, common_params *
+@@ -13756,6 +13810,8 @@ static bool duplex_decode_non_spoken_o5(omni_context * ctx_omni, common_params *
              std::chrono::high_resolution_clock::now() - t_ns0).count();
          print_with_timestamp("[prof] llm decode (fc non-spoken) n_past=%d->%d tokens=%d ms=%.1f steps=%d\n",
                               n_past_ns0, n_past_after_decode, n_past_after_decode - n_past_ns0, ns_ms, used);
@@ -326,7 +327,7 @@ index 5abce0f..838d9ce 100644
          fc_finish_unit_kv_window(ctx_omni);
      }
      return true;
-@@ -14124,6 +14179,8 @@ static bool duplex_do_decode(omni_context * ctx_omni, common_params * params,
+@@ -14124,6 +14180,8 @@ static bool duplex_do_decode(omni_context * ctx_omni, common_params * params,
                  std::chrono::high_resolution_clock::now() - t_fc_dec0).count();
              print_with_timestamp("[prof] llm decode (fc spoken) n_past=%d->%d tokens=%d ms=%.1f\n",
                                   n_past_dec_0, ctx_omni->n_past, ctx_omni->n_past - n_past_dec_0, fc_ms);

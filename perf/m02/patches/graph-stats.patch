@@ -78,10 +78,10 @@ index 5282176..c20ef0f 100644
          return (void *) +[](ggml_backend_t backend, uint64_t * captures, uint64_t * replays) {
              GGML_ASSERT(ggml_backend_is_cuda(backend));
 diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
-index e80d9c8..838d9ce 100644
+index e80d9c8..52e8715 100644
 --- a/tools/omni/omni.cpp
 +++ b/tools/omni/omni.cpp
-@@ -6404,6 +6404,21 @@ std::shared_ptr<omni_models> omni_models_load(struct common_params * params,
+@@ -6404,6 +6404,22 @@ std::shared_ptr<omni_models> omni_models_load(struct common_params * params,
      return models;
  }
  
@@ -89,6 +89,7 @@ index e80d9c8..838d9ce 100644
 +// eager / warmup / disabled / incompatible split / incompatible mul_mat_id). Printed per FC unit.
 +static void omni_print_graph_counters() {
 +    ggml_backend_reg_t reg = ggml_backend_reg_by_name("CUDA");
++    if (!reg) reg = ggml_backend_reg_by_name("ROCm");  // HIP builds register as GGML_CUDA_NAME = "ROCm"
 +    if (!reg) return;
 +    using getter_t = void (*)(uint64_t *, int);
 +    static getter_t getter = (getter_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cuda_get_graph_counters");
@@ -103,7 +104,7 @@ index e80d9c8..838d9ce 100644
  // O5 only: let ggml-cuda cache CUDA graphs per graph structure (decode with and
  // without the embeddings output, TTS prefill and decode each keep their own
  // graph instead of overwriting each other). Same kernels, fewer eager steps and
-@@ -13795,6 +13810,7 @@ static bool duplex_decode_non_spoken_o5(omni_context * ctx_omni, common_params *
+@@ -13795,6 +13811,7 @@ static bool duplex_decode_non_spoken_o5(omni_context * ctx_omni, common_params *
          print_with_timestamp("[prof] llm decode (fc non-spoken) n_past=%d->%d tokens=%d ms=%.1f steps=%d\n",
                               n_past_ns0, n_past_after_decode, n_past_after_decode - n_past_ns0, ns_ms, used);
          ctx_omni->fc_last_non_spoken_ms.store(ns_ms, std::memory_order_relaxed);  // M02 metrics v2

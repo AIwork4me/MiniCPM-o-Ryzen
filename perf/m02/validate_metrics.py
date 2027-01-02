@@ -29,6 +29,15 @@ def session_rows(folder):
     return out
 
 
+def quantile(values, q):
+    if not values:
+        return None
+    s = sorted(values)
+    pos = (len(s) - 1) * q
+    lo = int(pos)
+    return round(s[lo] + (s[min(lo + 1, len(s) - 1)] - s[lo]) * (pos - lo), 2)
+
+
 def backlog_slope(points):
     """Least-squares slope of the backlog curve in inputs per minute; positive = the queue grows."""
     if len(points) < 3:
@@ -115,12 +124,19 @@ def check_chat(d):
         missing = [u["input"] for u in units if u.get("echo_ms") is None]
         if missing:
             errors.append(f"{len(missing)} inputs never echoed by the engine (first {missing[:5]})")
-        back = receipt.get("backlog") or []
-        head = [p[1] for p in back[:60]]
-        tail = [p[1] for p in back[-60:]]
+        # The plain-duplex handler is sequential (prefill -> decode -> done, then the next input), so the
+        # engine's own pipeline queue is always empty when an event leaves; the backlog lives in the socket
+        # buffer and is measured here from the client's bookkeeping. The slope is taken over the sending
+        # phase only (first send to last send): during the drain the backlog falls by construction.
+        back = [p for p in (receipt.get("backlog") or []) if p[0] <= max((u.get("send_ms") or 0) for u in units)]
+        head = [p[1] for p in back if p[0] <= 60000]
+        tail = [p[1] for p in back if p[0] >= (back[-1][0] - 60000 if back else 0)]
+        service = [u["metrics"]["wall_clock_ms"] for u in units if (u.get("metrics") or {}).get("wall_clock_ms")]
         out.update(answered=receipt.get("answered"), listen=receipt.get("listen"),
                    echo_ms=receipt.get("echo_ms"), backlog_max=max(back, key=lambda p: p[1])[1] if back else None,
                    backlog_slope_per_min=backlog_slope(back), backlog_first_min=max(head) if head else None, backlog_last_min=max(tail) if tail else None,
+                   engine_service_ms={"n": len(service), "mean": round(sum(service) / len(service), 1) if service else None,
+                                      "p50": quantile(service, 0.5) if service else None, "p95": quantile(service, 0.95) if service else None},
                    init_sha256=d.get("init_sha256"), truncated=bool(d.get("events_truncated")))
         if d.get("events_truncated"):
             errors.append(f"event log truncated ({d.get('dropped_rows')} rows dropped)")
@@ -157,8 +173,9 @@ def main():
                 print(f"    t2w release {json.dumps(r['t2w_release'])} partial {json.dumps(r['t2w_partial'])} staged_units {r.get('staged_units')}")
             if r.get("answered") is not None:
                 em = r.get("echo_ms") or {}
-                print(f"    receipt answered {r['answered']}/{r['inputs']} listen {r['listen']} echo p50/p95 {em.get('p50', '-')}/{em.get('p95', '-')} ms; "
-                      f"backlog max {r['backlog_max']} slope {r['backlog_slope_per_min']}/min first/last min {r['backlog_first_min']}/{r['backlog_last_min']}")
+                sv = r.get("engine_service_ms") or {}
+                print(f"    receipt answered {r['answered']}/{r['inputs']} listen {r['listen']} engine service/unit mean {sv.get('mean')} p50 {sv.get('p50')} p95 {sv.get('p95')} ms; "
+                      f"echo p50/p95 {em.get('p50', '-')}/{em.get('p95', '-')} ms; backlog (sending phase) max {r['backlog_max']} slope {r['backlog_slope_per_min']}/min first/last min {r['backlog_first_min']}/{r['backlog_last_min']}")
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(reports, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

@@ -190,7 +190,17 @@ class Pairing(unittest.TestCase):
             self.assertFalse(strict["ok"])                                    # toggles differ -> not a pair by default
             ab = pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")
             self.assertTrue(ab["ok"], ab["mismatches"])
-            self.assertEqual(ab["variable_toggle"]["values"], {"baseline": ["0"], "candidate": ["1"]})
+            self.assertEqual(ab["variable_toggle"]["values"], {"baseline": [{"GGML_M02_MMVQ_OFF": "0"}], "candidate": [{"GGML_M02_MMVQ_OFF": "1"}]})
+            # two keys at once (the per-module graph switch): both may differ, everything else must match
+            self.edit_identity(a, toggles={"GGML_M02_MMVQ_OFF": "0", "OMNI_O5_GRAPH_LLM": "1", "OMNI_O5_GRAPH_SPEECH": "1"})
+            self.edit_identity(b, toggles={"GGML_M02_MMVQ_OFF": "1", "OMNI_O5_GRAPH_LLM": "0", "OMNI_O5_GRAPH_SPEECH": "0"})
+            two = pairing.pair_runs([a], [b], "agent", "OMNI_O5_GRAPH_LLM,OMNI_O5_GRAPH_SPEECH")
+            self.assertFalse(two["ok"])                                   # the MMVQ key also differs -> refused
+            self.edit_identity(b, toggles={"GGML_M02_MMVQ_OFF": "0", "OMNI_O5_GRAPH_LLM": "0", "OMNI_O5_GRAPH_SPEECH": "0"})
+            two = pairing.pair_runs([a], [b], "agent", "OMNI_O5_GRAPH_LLM,OMNI_O5_GRAPH_SPEECH")
+            self.assertTrue(two["ok"], two["mismatches"])
+            self.assertEqual(two["variable_toggle"]["values"]["candidate"], [{"OMNI_O5_GRAPH_LLM": "0", "OMNI_O5_GRAPH_SPEECH": "0"}])
+            self.edit_identity(b, toggles={"GGML_M02_MMVQ_OFF": "1", "OTHER": "x"})
             self.edit_identity(b, toggles={"GGML_M02_MMVQ_OFF": "1", "OTHER": "y"})
             self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")["ok"])   # another toggle differs -> refused
             self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGGL_M02_MMVQ_OFF")["ok"])   # a key nobody set differs nowhere
