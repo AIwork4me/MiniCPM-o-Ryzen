@@ -1,6 +1,6 @@
 # PRD · M02：MiniCPM-o 5.5 在 Ryzen AI Max+ 395 上的异构性能优化
 
-状态：Draft（2027-01-02 起）。任务书见 [M02-PERFORMANCE](../missions/M02-PERFORMANCE.md)，进度与检查点见 [perf/m02/STATUS.md](../perf/m02/STATUS.md)。
+状态：Draft（2027-01-02 起；**M02.2 策略更新见 §10**）。任务书见 [M02-PERFORMANCE](../missions/M02-PERFORMANCE.md)，进度与检查点见 [perf/m02/STATUS.md](../perf/m02/STATUS.md)。
 
 ## 1. 背景
 
@@ -95,3 +95,22 @@ A 客户端基线 · B 热点归因 · C MoE 优化 · D Decode/Graph · E TTS �
 - Windows 上 ROCm 的 profcmd/rocprof 能力受限；GPU 时间以 HIP 事件 + 引擎 `[prof]` 行为准，必要处用 ETW/WPR 辅助；外部调试器会让 GPU 阶段慢约 7×，计时不带调试器。
 - NPU 栈（Ryzen AI Software / VitisAI EP / XRT）与 ROCm 的 DLL 共存风险：首版 NPU 集成用独立常驻进程 + 共享内存。
 - GitHub 网络受限（api 可用、git 可能挂起）：上游源码经 `gh api` 获取并校验 blob SHA。
+
+## 10. M02.2 策略更新（2027-01-02，按 main `05868c8`）
+
+**先把 Radeon 8060S 的推理性能做到极致，再验证 CPU + OpenVINO 扩展异构能力。** §6 的 Phase 顺序据此调整：Phase 4（NPU 视觉）与 Phase 6（三设备流水线）暂缓，成果保留；Phase 5 只保留"APM 移到 CPU"这一个研究问题，且只在 Phase 2/3 冻结 G-BEST 之后开始。依据见 [NPU_INVESTMENT](performance/NPU_INVESTMENT.md)。
+
+对 §4 性能目标的口径补充（验收按此执行）：
+
+| 指标 | 目标 | 本轮口径 |
+| --- | --- | --- |
+| Chat / Agent 每秒输入的平均关键路径服务时间 | ≤650 / ≤850 ms | 排除纯输入等待，保留资源争用，不重复累加重叠区间 |
+| Agent 实际发送到 commit | P50 ≤420 ms，P95 ≤680 ms | 开放回放，固定节拍 |
+| 最后有效音素结束至有效回答渲染 | P95 ≤1500 ms | 渲染端实测；提交缓冲或推算播放时间不算 |
+| 视觉变化至包含正确新信息的语音渲染 | P95 ≤1800 ms | 需正确识别新信息 |
+| 打断至旧回答最后可听样本 | P95 ≤300 ms | 实际输出测量，标注精度 |
+| 连续视频对话 | 30 分钟单一会话，队列无持续增长，丢弃 / 重复 / 欠载 / 崩溃均为 0 | 按首尾窗口比较积压斜率 |
+| 指定工具调用 | 100% | 名称、参数、顺序、ACK 逐条，漏调与多调均失败 |
+| 组件挑战 | Decode >75 tok/s，81 token Prefill <210 ms，MoE 专家矩阵 ≤基线 25% | 同构建 llama-bench 与真实 O5 交叉验证 |
+
+**稳定与实时分开判定**：稳定但未达 1 秒节拍时如实记录差距，再验证 CPU 增量；基线不可复现时先解决阻塞，不以混合路径替代纯 GPU 结论。只得到部分改善时写 PARTIAL_IMPROVEMENT。

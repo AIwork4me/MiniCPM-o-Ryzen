@@ -73,3 +73,16 @@ LES 2.0（128 GB 下专家常驻，不预设收益）· MTP（核对权重是否
 ### 6.3 待测
 
 G02（PR 63 `f8864197` 紧凑 MoE 网格，已手工移植为 [g02-compacted-moe-tiling.patch](../../perf/m02/patches/g02-compacted-moe-tiling.patch)，组合包 `apm-fix+g01+g02.patch` 可直接应用，尚未注册构建用例与构建）、G04b（PR 32 `5b1f2812` RDNA3.5 MMQ 重写，608 行）、G03/G05–G10 本地项。
+
+### 6.4 G01 在统一测量版上的确认（M02.2，2027-01-02 13:38–14:09）→ **保持采纳**
+
+- 基线改为 `m02-t02v2`（B0-fixed + 索引修复 + `metrics-v2`，exe `4e252feb…`），候选 `m02-t03v2`（同 + G01，exe `7294b59d…`）；每个会话通过统一判定（19/19/19/19、24/24/24/24，全部单元有声码器计时）。
+- 002-speed agent（3 对）：commit 均值 16 763 → 12 174 ms，比 0.726（上界 0.731）；每单元 wall_clock 均值 2 755 → 2 268 ms，0.824（0.831）；P95 5 328 → 4 546，0.853（0.864）。001-backpack（2 对）：commit 0.669（0.672），wall_clock 0.793（0.795）。证据 [002](../../perf/m02/evidence/p0/002-T02v2-vs-T03v2.json)、[001](../../perf/m02/evidence/p0/001-T02v2-vs-T03v2.json)。
+- 机理（[逐单元表](../../perf/m02/evidence/decode/per-unit-join-T03v2-T02v2-002.json)）：G01 把 spoken 解码段的截距（融合预填充的 GPU 排空）从 1 080 降到 491 ms/单元；每 token 斜率、non-spoken 解码、编码器不变。所以 G01 是预填充优化，不是解码优化。
+
+### 6.5 HIP Graph：默认路径是否建图（M02.2，同二进制环境 A/B）→ **默认图路径无收益，机制待定**
+
+- 事实：`GGML_HIP_GRAPHS=ON`，`USE_CUDA_GRAPH` 已编译；O5 路径默认启用变体键（`omni_o5_enable_cuda_graph_variants`，`OMNI_O5_CUDA_GRAPH_VARIANTS=0` 可关）；gfx1151 的 `cc = GGML_CUDA_CC_OFFSET_AMD + 1151` 高于 Ampere 门槛；解码图（batch 1、Q4_K 的 MUL_MAT_ID）通过兼容性检查。但整条链路没有任何可观测证据表明图在捕获或重放：所有相关日志都是 `GGML_LOG_DEBUG`，`ggml_backend_cuda_get_graph_stats` 无调用者。
+- 对照：同一 `m02-t03v2`、同一客户端，`GGML_CUDA_DISABLE_GRAPHS=1` vs 默认，3 对（[evidence](../../perf/m02/evidence/gpu/GRAPH-AB-t03v2-002-agent.json)，PRELIMINARY，blocked）：**禁图一侧更快**——commit 均值比 0.965（上界 0.978）、wall_clock 均值 0.9815（0.993）、wall_clock P95 0.931（0.957）、首信号均值 0.969（0.978），每项上界 < 1。
+- 读法：~85–95 ms/步的解码若由 kernel 发射主导，图应带来显著节省；实测为零甚至为负，说明要么图从未稳定重放（每次属性变化都重置 warmup，或变体键导致重捕获），要么 gfx1151 的图重放本身不省发射开销。[graph-stats.patch](../../perf/m02/patches/graph-stats.patch)（capture / replay / eager / warmup / disabled / 不兼容原因的进程级计数器，每个 FC 单元打印一行）已组成到后续全部候选构建中；在弄清机制前不采纳"禁图"作为配置，也不盲开 `GGML_CUDA_GRAPH_OPT`。
+- 本节只回答了"默认路径有没有在建图起作用"的一半；D01（Decode 独立图）、D02（Prefill/Decode 图分离）、D03（LLM/TTS 图分离）都要以计数器为前提再做。

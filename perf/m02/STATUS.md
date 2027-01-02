@@ -1,5 +1,7 @@
 # M02 · STATUS
 
+更新：2027-01-02 17:05（**M02.2 P0 完成：统一测量版 `metrics-v2` 定版，G01 在新口径下 0.726/0.669 复现；同二进制图 A/B 显示禁图更快；提交 `0d30acc` 已推送 PR #12**。GPU 链 2 与 6 个 v2+gs 候选构建排队中，详见本文末尾"M02.2 检查点"）。此前 06:05 的摘要：
+
 更新：2027-01-02 06:05（Phase 0 完成；G01 采纳；G04a 否决；M02.1 P0 测量体系修复：统计/账本/配对/负载监控/Mac 复算已提交，计时修复 T02 首会话 19 metrics/0 issues；**GPU 测量被 OLED Care 屏保阻断，pipeline 等待干净窗口**）。详见 [M02_P0_MEASUREMENT](../../docs/performance/M02_P0_MEASUREMENT.md)、[MAC_PARITY_AUDIT](../../docs/performance/MAC_PARITY_AUDIT.md)。并发代理协调见 [LOCKS.md](LOCKS.md)。分支 `perf/m02-ryzen-heterogeneous`（基于 PR #11 `f41062b`），工作树 `../m02-perf`，Draft PR **#12**。任务书 [M02-PERFORMANCE](../../missions/M02-PERFORMANCE.md)，需求 [PRD-M02](../../docs/PRD-M02.md)，基线 [RYZEN_BASELINE](../../docs/performance/RYZEN_BASELINE.md)。
 
 ## 当前环境（实测，见 [environment.json](environment.json)）
@@ -92,3 +94,16 @@ A PASS（B0 两模式基线已建立，Desktop 口径）· B PASS（热点：MoE
 - 分支/提交：`perf/m02-ryzen-heterogeneous` @ 最新 PR #12 提交；工作树 `../m02-perf`；私有 `.local`（junction: models/toolchain；engine 克隆 de250a94；fixtures；m02/runs、m02/packets）。
 - 运行中进程：无 M02 进程（B0 批次已结束）；用户 Desktop 实例（PID 18536/59620/66332）保持不动。
 - 复现：`perf/m02/README.md`；B0 数字重算：`python perf/m02/analyze_latency.py .local/m02/runs/<run> --compare chat:agent`。
+
+## M02.2 检查点（ZCode，2027-01-02 17:05）
+
+分支 `perf/m02-ryzen-heterogeneous` @ `0d30acc`（已推送，Draft PR #12）。工作树 `../m02-perf`。
+
+- **P0 完成**（[M02_P0_MEASUREMENT §9](../../docs/performance/M02_P0_MEASUREMENT.md)）：配对合同（模型哈希检查移出错误分支、新增 interval/slices/vendor_env/运行库/init 摘要、单开关同二进制、blocked vs alternating）；统一判定 `compare_results.py::run_verdict`（INVALID 退 3）；引擎补丁 `metrics-v2.patch`（T2W 单路径发布 + 看门狗 + 打断哨兵 + 逐单元阶段计时 + queue_depth）；客户端记录 plain duplex 每个回显与积压曲线。账本 22 条。
+- **定版**：`m02-t02v2`（exe `4e252feb…`，无 G01）vs `m02-t03v2`（`7294b59d…`，G01），干净窗口 13:38–14:09：002-speed agent commit 均值 16 763 → 12 174 ms（0.726，上界 0.731）；001-backpack 18 585 → 12 441（0.669，0.672）；每单元 wall_clock 少 487 / 524 ms；全部会话通过统一判定（PRELIMINARY，blocked）。
+- **图 A/B**（同一 `m02-t03v2`，`GGML_CUDA_DISABLE_GRAPHS=1` vs 默认，3 对）：禁图更快——commit 均值比 0.965（上界 0.978），wall_clock P95 0.931（0.957）。默认 HIP 图路径在 gfx1151 无收益。`graph-stats.patch` 构建回答原因。
+- **逐单元表**（T03v2，002，57 单元）：编码 346（15.5%，与解码串行）+ spoken 1 015（截距 491 = 预填充排空，≈85 ms/token）+ non-spoken 868（均值 vs 中位 284；26% 长单元占 72%，**9 个工具调用单元全在长组**）。G01 只降 spoken 截距 1 080 → 491。
+- **屏保**：OLED Care 14:11–16:14 使 chat/switch/x3 四个 run 各等 30 分钟后被拒（正确）。新链脚本链级暂停。
+- **进行中**：构建链 2（`m02-t03v2-gs` ✓ `cec8ef97…`、`m02-t02v2-gs`、`m02-t03v2-knobs`、`m02-g01g02-v2`、`m02-t03v2-wmma`、`m02-attrib-g01-v2`，全部 v2 + graph-stats）→ GPU 链 2（`.local/m02/gpu2_chain.sh`：GS 图计数、KN-DEF/OFF、D00 llama-bench、GS-T02、G01G02、WMMA、chat 定版、B0/T02-old + 新客户端（开销与 T01b）、switch、x3、ATTRIB）。
+- OpenVINO APM 补丁已重建并通过语法检查（`ov-apm.patch`，`inputs_size()` 在 2026.x 已移除）；**P2 性能实验按任务书等 G-BEST 冻结后再开**。30 分钟回放包 `.local/m02/packets/002-speed-30min.json`（1 805 单元）已生成。
+- 续跑：`cat .local/m02/build-chain-v2b.log .local/m02/gpu2-chain.log`；分析命令见 §9；账本 `python perf/m02/ledger.py append <run> …`。

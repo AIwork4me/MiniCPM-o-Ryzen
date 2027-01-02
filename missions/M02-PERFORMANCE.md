@@ -1,5 +1,21 @@
 # M02-PERFORMANCE · Ryzen AI Max+ 395 上的全模态异构性能优化
 
+## M02.2 · 策略更新（2027-01-02，按 main `05868c8` 的研发策略）
+
+**先把 Radeon 8060S 的 MiniCPM-o 5.5 推理性能做到极致，再验证 CPU + OpenVINO 扩展异构能力。** 依据：[NPU_INVESTMENT](https://github.com/AIwork4me/MiniCPM-o-Ryzen/blob/05868c8/docs/performance/NPU_INVESTMENT.md)——只迁视觉到 NPU 最多直接省约 100 ms（音频 204 ms 是这一阶段的下限），而每单元仍需约 2.3 s；先解决解码与预填充。下文 Phase 4（NPU 视觉）与 Phase 6（三设备流水线）**暂缓**，已有导出脚本、分区报告与失败样例保留，待真实模型能在 NPU 执行且视觉编码确实限制响应时再评估重启。
+
+执行顺序改为：
+
+1. **P0 定版**（已完成，[M02_P0_MEASUREMENT §9](../docs/performance/M02_P0_MEASUREMENT.md)）：配对合同、统一判定、Token2Wav 归属 v2、逐单元阶段计时、回放完整性；统一测量版 `m02-t02v2`（基线）与 `m02-t03v2`（G01）。
+2. **8060S 第一阶段**：逐单元找出每秒输入的时间去向（编码 / 预填充排空 / spoken 与 non-spoken 解码 / Talker / 声码器）；解码与 HIP Graph 优先（先记录默认路径是否真的建图，再分别验证 LLM 与 TTS 图，不盲开 `GGML_CUDA_GRAPH_OPT`）；小批量 MoE 与预填充（MMQ/MMVQ 分派、G02、G10a、G04b）；并行与语音链路只在与 GPU 争用实测相关时做。冻结 **G-BEST**：每项与直接父版本比较并对最终组合逐项撤回，两个模式各 ≥10 对交替、两个场景分层。**稳定与实时分开判定。**
+3. **第二阶段（仅 G-BEST 冻结后）**：唯一问题是把 APM 从 G-BEST 移到 Zen 5 CPU 后，主模型能否更早运行、整段对话等待是否缩短。VPM/LLM/TTS/Token2Wav 保持 G-BEST；先双算再单路；成功卸载时 GPU APM 执行次数必须为零；只有端到端增益可重复且质量不退化才推荐 Hybrid。
+4. **统一验收**：两层链路（`bench.mjs` 直连引擎；经原生客户端→Desktop `/ws/interaction`→适配器→网关→引擎→播放端）、30 分钟单一会话、事件分层（计划发送 / 实际发送 / started / committed / 首包 PCM / 非静音 PCM / 进入播放队列 / 设备渲染）、PRD 挑战目标逐项实测。证据等级由数据决定：PRELIMINARY → AB_10 → FINAL，非交替调度与缺指纹封顶 PRELIMINARY，污染或缺事件即 INVALID。
+5. Mac 只做可比性审计，无同条件原始配对证据时只报 Ryzen 自身结果。
+
+本节之前的内容保留为 M02 / M02.1 的历史任务说明。
+
+---
+
 目标：在 Windows 原生环境充分利用 Ryzen AI Max+ 395 的 CPU（16 核 Zen 5）、Radeon 8060S（gfx1151，ROCm 10.2 HIP）与 XDNA 2 NPU，让 MiniCPM-o 5.5 的本地全双工视频对话低延迟、稳定、可持续，并以可复现数据与 Apple Silicon Mac 做同条件对照。需求与目标见 [PRD-M02](../docs/PRD-M02.md)。这是持续到完整工程结论的研发任务，不是一次实验。
 
 ## 开工前（每次会话）
