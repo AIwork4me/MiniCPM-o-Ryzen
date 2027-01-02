@@ -56,12 +56,16 @@ def model_digest(models):
     return None
 
 
-def load_record(folder, summary, result, identity, engine_pid):
+def load_record(folder, summary, result, identity, engine_pid, build_overlap=False):
     """Before / during / after load picture of one trial and the validity verdict derived from it.
     Only the trial's own engine is exempt: any other process on a compute engine counts as foreign,
-    including the user's resident Desktop engine if it were ever busy."""
+    including the user's resident Desktop engine if it were ever busy. All three phases must be
+    present and no compile may have overlapped: a missing snapshot or a missing continuous record is
+    not a clean window."""
     adapter = (summary.get("engine_adapters") or [None])[0] if summary else None
     snaps = []
+    phases = {"before": identity.get("gpu_busy_before") is not None, "after": result.get("gpu_busy_after") is not None,
+              "during": bool(summary) and int(summary.get("samples") or 0) > 0}
     for phase, rows in (("before", identity.get("gpu_busy_before") or []), ("after", result.get("gpu_busy_after") or [])):
         for r in rows:
             same = adapter is None or r.get("adapter") == adapter
@@ -69,12 +73,15 @@ def load_record(folder, summary, result, identity, engine_pid):
     same_hot = [s for s in snaps if s["same_adapter_as_engine"] and str(s.get("pid")) != str(engine_pid) and float(s.get("pct") or 0) >= 5]
     other_hot = [s for s in snaps if not s["same_adapter_as_engine"] and str(s.get("pid")) != str(engine_pid) and float(s.get("pct") or 0) >= 20]
     during = bool(summary and summary.get("contaminated"))
-    return {"engine_adapter": adapter, "snapshots": snaps, "during": summary or None,
-            "contaminated": bool(same_hot or other_hot or during), "hot_snapshots": [*same_hot, *other_hot]}
+    complete = all(phases.values())
+    return {"engine_adapter": adapter, "snapshots": snaps, "during": summary or None, "phases": phases, "monitoring_complete": complete,
+            "build_overlap": bool(build_overlap),
+            "contaminated": bool(same_hot or other_hot or during or build_overlap) or not complete, "hot_snapshots": [*same_hot, *other_hot]}
 
 
 def gpu_busy(sample_s=2):
-    """Share of any compute/3D engine busy during a short window, by adapter, for the validity flag."""
+    """Share of any compute/3D engine busy during a short window, by adapter, for the validity flag.
+    [] = sampled and idle; None = the counter could not be read (never the same as idle)."""
     cmd = (f"$s=(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -SampleInterval 1 -MaxSamples {sample_s + 1})[-1];"
            "$s.CounterSamples | ? {$_.CookedValue -gt 0.5} | % { [ordered]@{pid=([regex]::Match($_.InstanceName,'pid_(\\d+)')).Groups[1].Value;"
            "adapter=([regex]::Match($_.InstanceName,'luid_(0x[0-9a-f]+_0x[0-9a-f]+)')).Groups[1].Value;"
@@ -84,15 +91,18 @@ def gpu_busy(sample_s=2):
         run = sp.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True, timeout=60,
                      encoding="utf-8", errors="replace")
         text = run.stdout.strip()
+        if run.returncode != 0:
+            return None
         if not text:
             return []
         return json.loads(text) if text.startswith("[") else [json.loads(text)]
     except (OSError, sp.TimeoutExpired, json.JSONDecodeError):
-        return []
+        return None
 
 
 def bench(folder, work, mode, warm, reps, interval, timeout, quiet):
-    env = dict(os.environ, M02_BENCH_PORT=str(args.port), M02_BENCH_QUIET=str(quiet), M02_BENCH_SLICES=str(args.slices))
+    env = dict(os.environ, M02_BENCH_PORT=str(args.port), M02_BENCH_QUIET=str(quiet), M02_BENCH_SLICES=str(args.slices),
+               M02_BENCH_MAX_EVENTS=str(args.max_events))
     cmd = ["node", "perf/m02/bench.mjs", str(folder), work, mode, str(warm), str(reps), str(interval)]
     with (folder / f"client-{mode}-{warm}-{reps}.log").open("wb") as log:
         try:
@@ -120,6 +130,11 @@ def trial(args):
             extra_dlls[dll.name] = {"sha256": perf.sha(app_dir / dll.name), "bytes": (app_dir / dll.name).stat().st_size}
     env = e000.child_env(sdk, args.set, os.environ)
     packet = args.packet.resolve()
+    packet_inputs = json.loads(packet.read_text(encoding="utf-8")) if packet.is_file() else []
+    # one session must survive the whole replay plus drain: 8 x the cadence span (the engine may run
+    # several times slower than real time), never less than the old 600 s
+    if args.timeout is None:
+        args.timeout = max(600, (len(packet_inputs) * args.interval // 1000) * 8 + 120)
     identity = {
         "label": args.label, "runtime": runtime, "exe_sha256": perf.sha(app_dir / e000.EXE),
         "exe_bytes": (app_dir / e000.EXE).stat().st_size,
@@ -128,7 +143,7 @@ def trial(args):
         "command": e000.command(Path("<bin>"), Path("<models>"), args.port, args.server_arg),
         "toggles": dict(kv.split("=", 1) for kv in args.set), "vendor_env": e000.vendor_keys(env),
         "input_sha256": perf.sha(packet), "reference_sha256": perf.sha(e000.REFERENCE), "model_sha256": model_digest(args.models),
-        "work": args.work, "sessions": sessions, "interval_ms": args.interval, "port": args.port,
+        "work": args.work, "sessions": sessions, "interval_ms": args.interval, "port": args.port, "timeout_s": args.timeout, "max_events": args.max_events,
         "runner_sha256": perf.sha(Path(__file__)), "bench_sha256": perf.sha(ROOT / "perf/m02/bench.mjs"),
         "agent": os.environ.get("M02_AGENT") or "agent", "slices": args.slices,
         "fc_bench_sha256": perf.sha(ROOT / "scripts/fc-bench.mjs"), "engines_running": e000.engines(),
@@ -162,6 +177,10 @@ def trial(args):
     if still_builds or others or locks.read("BENCH") or cpu or (scr and not args.functional):
         raise RuntimeError("GPU/CPU not idle for a measurement: compilers=%s other engines=%s bench lock=%s cpu jobs=%s screensaver=%s (wait-idle=%s s)" % (
             still_builds, others, locks.read("BENCH"), [j.get("purpose") for j in cpu], scr, args.wait_idle))
+    # The window is clean now: the "before" picture is taken here, not when the runner started
+    # waiting (it may have waited minutes beside a compile or the screensaver, and that picture
+    # would have shown them). None = counter unreadable, which load_record reports as a missing phase.
+    identity["gpu_busy_before"] = gpu_busy()
     lock = locks.acquire("BENCH", args.label, wait_s=0, extra={"work": args.work, "port": args.port})
     folder = OUT / (str(time.time_ns()) + "-" + re.sub(r"[^A-Za-z0-9._-]", "_", args.label))
     folder.mkdir(parents=True)
@@ -231,8 +250,6 @@ def trial(args):
                     sampling.set()
                     time.sleep(1)
                     result["metrics"] = sampler.name_pids(sampler.summarize(folder / "metrics.csv", proc.pid))
-                result["load"] = load_record(folder, result.get("metrics"), result, identity, proc.pid)
-                perf.write(folder / "load.json", e000.scrub(result["load"]))
         finally:
             proc.terminate()
             result["exit_code"] = proc.exit
@@ -241,7 +258,12 @@ def trial(args):
             result["phases"]["exit"] = proc.runtime(app_dir, sdk, "exit") if proc.exit is None else {"modules": []}
             result["load_during_build"] = bool(locks.wait_no_builders(0))
             locks.release(lock)
+    # The engine is gone: the "after" picture is taken now and the load record is derived from all
+    # three phases. (Before 2027-01-02 load.json was written inside the try block, before
+    # gpu_busy_after existed, so its "after" phase was always empty.)
     result["gpu_busy_after"] = gpu_busy()
+    result["load"] = load_record(folder, result.get("metrics"), result, identity, proc.pid, bool(result.get("load_during_build")))
+    perf.write(folder / "load.json", e000.scrub(result["load"]))
     prof = [line for line in (folder / "server.log").read_text(encoding="utf-8", errors="replace").splitlines() if "[prof]" in line]
     (folder / "prof.txt").write_text("\n".join(prof), encoding="utf-8")
     perf.write(folder / "result.json", e000.scrub(result))
@@ -271,7 +293,10 @@ def main():
     parser.add_argument("--server-arg", action="append", default=[])
     parser.add_argument("--sdk", type=Path, default=r.HOME / "toolchain" / "rocm")
     parser.add_argument("--models", type=Path, default=r.HOME / "models")
-    parser.add_argument("--timeout", type=int, default=600, help="per session")
+    parser.add_argument("--timeout", type=int, default=None,
+                        help="per session, seconds; default: max(600, 8 x the input cadence span + 120) so a 30-minute replay is not cut at 10 minutes")
+    parser.add_argument("--max-events", type=int, default=200000,
+                        help="client event rows kept per session (M02_BENCH_MAX_EVENTS); the default 20000 truncated a 30-minute replay")
     parser.add_argument("--health", type=int, default=300)
     parser.add_argument("--settle", type=float, default=3)
     parser.add_argument("--wait-idle", type=int, default=0,

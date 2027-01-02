@@ -100,3 +100,71 @@
 - V06（进程内 ONNX 视觉塔）与 NPU 路线的两个纠正：引擎 tile 是 **28 行×36 列**（此前 36×28 的导出/校准/Quark 输入全部转置、作废重做）；HIP 设备预处理路径下 packed 图输入 `inp_raw` 计算后回读的不是像素，ORT 钩子与 V00 dump 改为从预处理输出取像素（`evidence/npu/v06-device-pixel-readback.json`）。导出器的 PyTorch 塔在真实 tile 上与引擎逐阶段一致（最终 cosine 0.998）。
 - 10 对交替 A/B、25 对最终会话：T 链结束后按 `PRELIMINARY → AB_10 → FINAL` 推进；每对需 ~5 分钟 GPU，与 Codex 的 G02 测量串行。
 - 屏保污染需要用户在测量期间关闭 OLED Care / 屏幕保护（代理不擅自停止用户程序）。
+
+## 9. M02.2 · P0 定版与判定修正（2027-01-02 13:00 起）
+
+任务书 M02.2 §3 要求把五项影响本轮判断的缺陷修掉、固定统一测量版，再进入 GPU 实验。证据：`perf/m02/evidence/p0/run-metadata-audit.json`、`002-T02v2-vs-T03v2.json`、`001-T02v2-vs-T03v2.json`、`perf/m02/evidence/gpu/GRAPH-AB-t03v2-002-agent.json`、`perf/m02/evidence/decode/per-unit-join-*.json`、`S-T03v2-002-validate.json`。
+
+### 9.1 配对校验（`pairing.py`）
+
+- 0300721 的 `model_sha256` 检查嵌在 `if variable_toggle:` 与 `if len({...}) < 2:` 两个条件里：只改模型哈希、`interval_ms` 或 `slices`，其他元数据相同，`pair_runs` 仍返回 ok。已移出，三类反例各一（`tests/test_m02.py::Pairing::test_three_counterexamples_that_used_to_pass`）。
+- 合同新增 `interval_ms`、`slices`、`vendor_env`、`runtime_digest`（exe 旁与实际加载的 HIP 运行库哈希，不含 exe 本身）与逐会话 `init_digest`（客户端 `session.init` 载荷摘要，音频字节以 sha256 代替）。单开关实验（`--variable-toggle`）**必须同二进制**，变量键同时从 `toggles` 与 `vendor_env` 中豁免。计划会话数（`identity.sessions`）与实际完成数不一致即拒绝。缺 `model_sha256` 的历史记录保留并在 `downgraded` 中列出，证据封顶 PRELIMINARY。
+- 调度：此前只要两个 run 目录起始时间交错就标 "alternating"，一个 A 进程跑三会话再一个 B 进程跑三会话也被标成交替。现在这种情况标 **blocked**；AB_10 / FINAL 需要每侧 ≥2 个进程且起始时间交错，否则封顶 PRELIMINARY。**M02.1 的全部 T 系列对比都是 blocked，不是交替实验。**
+- 34 个 run 的逐项核对（`run-metadata-audit.json`）：早期 B0/G01/G04a 无模型哈希；三个早期 run 暂存的 HIP 运行库摘要与其余不同（`733a1779…` vs `0bde17b8…`），不能与 T 系列配对；T01b 重跑用的客户端 `3c9fe9ad…` 与 T02/T03 的 `4d18d2e3…` 不同，合同不成立，需重跑。
+
+### 9.2 统一判定（`compare_results.py::run_verdict`、`run_bench.py`）
+
+- `run_bench.py` 先写 `load.json` 再取 `gpu_busy_after`，所以 load.json 的"后"快照一直为空；测前快照在等待干净窗口**之前**抓取，会过期。现在测前快照在窗口干净 20 s 之后、取锁之前重抓；引擎退出后取"后"快照再写 `load.json`；三相位任一缺失或计数器读不到（`gpu_busy()` 返回 None）即 `monitoring_complete=false` → INVALID；构建重叠（`load_during_build`）也计入。
+- `run_verdict` 把 `validate_metrics.py` 的结果、会话完成度、计划样本数、负载、构建重叠、`functional_only` 合成一个判定；任一项不过即 INVALID。`compare_results.py` 按**结构化结论**退出：0 = 有效（任一等级），2 = 合同不成立（无 `--force` 不写报告），3 = INVALID（报告已写）。此前输出 INVALID 时仍返回 0。
+- 对历史 run 的结论：`T02-002-agent` 的 `validate_metrics` 不过（u0014 无声码器计时），所以 M02.1 的 002 T02-vs-T03 "−25%" 在统一判定下为 INVALID（仅对 commit/start 等外部事件有效）；全部 B0/G01/G04a 运行因索引缺陷 INVALID；`F-T02-002` 因 `functional_only` INVALID。这是如实降级，不是为了过而放宽。
+
+### 9.3 Token2Wav 归属 v2（`metrics-v2.patch`，取代 `metrics-t2w.patch`）
+
+核实 `chunk_end` 语义：Talker 对每个单元的最后一个 T2W 事件固定 `is_final=end_of_turn, is_chunk_end=!end_of_turn`（`omni.cpp` 推送点），中间流式事件 `chunk_end=false`，所以 `is_chunk_end || is_final` **每单元恰好触发一次**，就是单元结束。v1 补丁的真实缺陷与修正：
+
+| 缺陷 | v2 |
+|---|---|
+| 2 s 兜底扫描只在下一次 `publish()`（下一单元 commit）触发，末单元永不超时 | 扫描在每次 publish、每次声码器回调和一个 500 ms 看门狗线程里运行 |
+| 只有 `on_timing` 路径写 `t2w_events`，兜底与 256 溢出路径不发计时也不打标 | 所有发布走同一路径 `release_locked(reason)`，事件总带 `t2w_events`、`t2w_complete`、`t2w_release`（close / timeout / overflow / interrupt） |
+| 打断路径清空 T2W 队列且回调从不触发 | 清队前收集 unit_index，解锁后以哨兵（`token2wav_ms=-1`）关闭，发布为 `interrupt` |
+| 没有声码器事件的单元被报成 `cost_token2wav_ms=0.0`（补零冒充完整） | 无事件保持 null 并列入 `missing`；超时残缺保留部分和且 `t2w_complete=false` |
+| 空单元 flush 的调用耗时不计 | `success ? t2w_ms : 0` |
+
+### 9.4 逐单元阶段计时与队列深度（同一补丁）
+
+此前每个 metrics 事件的 `prefill_ms`、`cost_llm_ms`、`cost_tts_prep_ms`、`cost_tts_ms`、`n_tokens` **全部为 null**（19/19）。v2：LLM 线程写入 `prefill_ms`（融合预填充主机时间：异步入队，归因构建才同步）、`spoken_ms`、`non_spoken_ms`、`n_tokens`；编码线程按输入索引写 `vpm_ms`、`apm_ms`、`enc_wall_ms`；Talker 在单元的关闭事件上带 `tts_prep_ms`、`tts_ms`；`ProtocolMetrics` 增加 `queue_depth`（已入流水线未完成的单元数），plain duplex 的每个事件与 FC 的 metrics 事件都带。客户端（`fc-bench.mjs`）白名单同步扩展，`t2w_complete`/`t2w_release` 原样透传。
+
+### 9.5 回放完整性（`bench.mjs`）
+
+事件上限 20000 会静默截断 30 分钟回放，`--timeout 600` 会杀掉它：上限改 200000 并在截断时记 `events_truncated=true`（验证器据此 FAIL），超时按输入数自动计算（8 × 节拍跨度 + 120 s）。plain duplex 的每个事件本就带 `metrics{prefill_ms, generate_ms, wall_clock_ms, …}` 且静音单元以 `kind=listen` 回显 input_id，客户端此前没有记录：现在逐输入记首个回显（listen / audio / text）、引擎 metrics、回显延迟分布与客户端观测的积压曲线（每秒"已发送未回显"数，给斜率）。`check_chat` 要求每个发送的输入都被回显。Chat 的逐单元服务时间由此第一次可测。
+
+### 9.6 定版结果（统一测量版，干净窗口 13:38–14:09，屏保 14:11 启动）
+
+二进制：`m02-t02v2` exe `4e252feb…`（基线，无 G01），`m02-t03v2` exe `7294b59d…`（G01）。两会话冒烟 `S-T03v2-002` 严格验证 PASS（`t2w release close 19/19`，阶段字段 19/19）。
+
+| 场景 | 对数 | commit 均值 | wall_clock 均值 | wall_clock P95 | 首信号均值 | 工具 |
+| --- | ---: | --- | --- | --- | --- | --- |
+| 002-speed agent：T02v2 → T03v2 | 3 | 16 763 → 12 174 ms，0.726（上界 0.731） | 2 755 → 2 268 ms，0.824（0.831） | 5 328 → 4 546，0.853（0.864） | 22 352 → 16 395，0.734（0.737） | 9/9 · 9/9 |
+| 001-backpack agent：T02v2 → T03v2 | 2 | 18 585 → 12 441 ms，0.669（0.672） | 2 523 → 2 000 ms，0.793（0.795） | 4 278 → 3 734，0.873（0.876） | 24 414 → 16 572，0.679（0.682） | 10/10 · 10/10 |
+
+每个会话 19/19/19/19 与 24/24/24/24，统一判定全部通过（PRELIMINARY：2–3 对，blocked 调度）。每单元少用 487 ms（002）与 524 ms（001）。与 M02.1 的旧 T02/T03（17 129→12 847、12 351→6 704）量级一致：v2 的看门狗与额外字段没有可测开销（同日不同批，仅作旁证；正式对照见 `T02old-nc` 与 `B0-nc`）。
+
+### 9.7 每秒输入的时间去哪了（`decode/per_unit_join.py`，T03v2，002-speed，57 单元）
+
+| 阶段 | 均值 ms | P50 | P95 | 占 pipeline | 说明 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 编码 enc_wall（VPM ∥ APM） | 346 | 308 | 458 | 15.5% | VPM 346 决定；APM 216。**与 LLM 解码严格串行**（handler 顺序：上一单元 non-spoken 结束 → 本单元编码器开始） |
+| spoken 解码 | 1 015 | 1 049 | 1 357 | 45.5% | 最小二乘：≈85 ms/token，截距 491 ms = 融合预填充的 GPU 排空（`[prof] prefill` 的几十 ms 只是入队） |
+| non-spoken 解码 | 868 | **284** | 3 000 | 38.9% | 均值是中位数的 3.1 倍 |
+| 残差（LLM 线程预填充主机时间 + 间隙） | 383 | 326 | 557 | — | |
+
+non-spoken 分组：42 个单元 1 步（330 ms，28% 的 non-spoken 时间）；6 个 16 步（1 630 ms，20%）；6 个 25 步（2 502 ms，30%）；3 个 41 步（3 601 ms，22%）。每步 88–102 ms。**26% 的长单元吃掉 72% 的 non-spoken 时间；全部 9 个工具调用单元都在长组（16 步 ×6、41 步 ×3）**，最慢单元 u0009（41 步，pipeline ≈ 5.0 s）。G01 的全部收益在 spoken 截距：T02v2 1 080 → T03v2 491 ms；non-spoken 与编码器不变。Talker 769 ms（n=42）与声码器 773 ms 在其他线程，与解码共享 GPU。
+
+### 9.8 HIP Graph 的第一个事实（同二进制环境 A/B）
+
+`GGML_HIP_GRAPHS=ON`、O5 默认启用变体键（`OMNI_O5_CUDA_GRAPH_VARIANTS`）、gfx1151 通过架构检查——但整条链路没有任何可观测证据证明图在重放（都是 DEBUG 日志，`get_graph_stats` 无人调用）。同一 `m02-t03v2` 二进制、同一客户端，`GGML_CUDA_DISABLE_GRAPHS=1` vs 默认（3 对，PRELIMINARY）：**禁图更快**——commit 均值比 0.965（上界 0.978）、wall_clock 均值 0.9815（0.993）、wall_clock P95 0.931（0.957）、首信号 0.969（0.978），每项上界 <1。默认图路径在 gfx1151 上没有带来发射节省，反而有小额开销。原因由 `graph-stats.patch`（capture / replay / eager / warmup / disabled / 不兼容原因的进程级计数器，每单元打印）的构建回答；暂不采纳禁图，先弄清机制。
+
+### 9.9 本轮阻塞
+
+- ASUS OLED Care 屏保 14:11–16:14 运行（用户程序，不停它）：四个 run 各等满 30 分钟后被正确拒绝，之后 chat / switch / x3 需要在干净窗口重跑（GPU 链 2）。链脚本改为链级暂停：窗口忙时整条链等待，不再逐 run 消耗等待时间。
+- `ZCode.exe`（本代理 UI）与 `dwm.exe` 的 3D 渲染会被判为同适配器污染（单采样即 INVALID）：计时链运行期间代理保持静默。

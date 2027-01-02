@@ -7,8 +7,14 @@ import {readWork,root} from './board.mjs';
 import {scenes} from './scenes.mjs';
 import {assertCreated} from './probe.mjs';
 
+// Numeric stage fields copied from response.unit.metrics (null when the engine did not report
+// them). The metrics-v2 engine (M02.2) adds prefill_ms, spoken_ms, non_spoken_ms, n_tokens,
+// vpm_ms, apm_ms, enc_wall_ms and queue_depth; t2w_complete / t2w_release pass through as
+// they are (a boolean and a word: how the unit's vocoder total was released).
 const fields=['wall_clock_ms','queue_wait_ms','prefill_submit_ms','generate_ms','cost_llm_ms',
-  'cost_tts_prep_ms','cost_tts_ms','cost_token2wav_ms','vision_tokens','kv_cache_length','non_spoken_steps'];
+  'cost_tts_prep_ms','cost_tts_ms','cost_token2wav_ms','vision_tokens','kv_cache_length','non_spoken_steps',
+  'prefill_ms','spoken_ms','non_spoken_ms','n_tokens','vpm_ms','apm_ms','enc_wall_ms','queue_depth','t2w_events'];
+const passthrough=['t2w_complete','t2w_release'];
 const ms=x=>Math.round(x*1000)/1000;
 
 // Quantile definitions. "linear" (numpy default, R type 7) is the formal one on every platform and
@@ -61,7 +67,8 @@ export function startTrace(work,manifest) {
       const row=rows.get(e.input_id);
       if(!row)throw Error('bad metrics mapping');
       if(row.unit!==undefined && row.unit!==idx)issues.push('metrics_unit_index_mismatch');
-      row.metrics=Object.fromEntries(fields.map(k=>[k, Number.isFinite(e[k]) && e[k]>=0? e[k]:null]));
+      row.metrics={...Object.fromEntries(fields.map(k=>[k, Number.isFinite(e[k]) && e[k]>=0? e[k]:null])),
+        ...Object.fromEntries(passthrough.filter(k=>k in e).map(k=>[k,e[k]]))};
     } else if(['response.spoken.delta','response.spoken.delta.audio'].includes(e.type) && e.audio) {
       const row=units.get(idx);
       const pcm=Buffer.from(e.audio,'base64');

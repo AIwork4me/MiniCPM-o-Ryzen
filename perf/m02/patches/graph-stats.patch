@@ -1,0 +1,113 @@
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 5282176..c20ef0f 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -3262,6 +3262,12 @@ static void ggml_backend_cuda_synchronize(ggml_backend_t backend) {
+     GGML_UNUSED(backend);
+ }
+ 
++// M02 graph-stats: process-wide outcome counters of the CUDA/HIP graph path, read through the
++// "ggml_backend_cuda_get_graph_counters" reg proc. Measurement only.
++static std::atomic<uint64_t> g_gs_capture{0}, g_gs_replay{0}, g_gs_eager{0}, g_gs_warmup{0}, g_gs_disabled{0};
++static std::atomic<uint64_t> g_gs_incompat_split{0}, g_gs_incompat_mmulid{0};
++enum { GS_CAPTURE = 0, GS_REPLAY, GS_EAGER, GS_WARMUP, GS_DISABLED, GS_INCOMPAT_SPLIT, GS_INCOMPAT_MMULID, GS_N };
++
+ #ifdef USE_CUDA_GRAPH
+ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+ 
+@@ -3277,6 +3283,7 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+ 
+         if (node->src[0] && node->src[0]->buffer && ggml_backend_buft_is_cuda_split(node->src[0]->buffer->buft)) {
+             use_cuda_graph = false; // Split buffers are not supported by CUDA graph capture
++            g_gs_incompat_split.fetch_add(1, std::memory_order_relaxed);
+ #ifndef NDEBUG
+             GGML_LOG_DEBUG("%s: disabling CUDA graphs due to split buffer\n", __func__);
+ #endif
+@@ -3291,6 +3298,7 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+                 // TODO: figure out a way to enable for larger batch sizes, without hurting performance
+                 // ref: https://github.com/ggml-org/llama.cpp/pull/18958
+                 use_cuda_graph = false;
++                g_gs_incompat_mmulid.fetch_add(1, std::memory_order_relaxed);
+ #ifndef NDEBUG
+                 GGML_LOG_DEBUG("%s: disabling CUDA graphs due to unsupported node type\n", __func__);
+ #endif
+@@ -4576,6 +4584,9 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+             const bool graph_compatible = ggml_cuda_graph_check_compability(cgraph);
+             if (graph_compatible) {
+                 const bool properties_changed = ggml_cuda_graph_update_required(cuda_ctx, cgraph, graph_key);
++                if (!graph->warmup_complete) {
++                    g_gs_warmup.fetch_add(1, std::memory_order_relaxed);
++                }
+ 
+                 if (!graph->warmup_complete) {
+                     // Warmup: need at least 2 calls with no property change on the 2nd call
+@@ -4610,6 +4621,21 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+     }
+ #endif // USE_CUDA_GRAPH
+ 
++#ifdef USE_CUDA_GRAPH
++    if (use_cuda_graph) {
++        if (cuda_graph_update_required) {
++            g_gs_capture.fetch_add(1, std::memory_order_relaxed);
++        } else {
++            g_gs_replay.fetch_add(1, std::memory_order_relaxed);
++        }
++    } else if (graph_key != nullptr && !cuda_ctx->cuda_graph(graph_key)->is_enabled()) {
++        g_gs_disabled.fetch_add(1, std::memory_order_relaxed);
++    } else {
++        g_gs_eager.fetch_add(1, std::memory_order_relaxed);
++    }
++#else
++    g_gs_eager.fetch_add(1, std::memory_order_relaxed);
++#endif
+     if (use_cuda_graph && cuda_graph_update_required) {
+         // Start CUDA graph capture
+         {
+@@ -5764,6 +5790,13 @@ static void ggml_backend_cuda_set_disable_graph(ggml_backend_t backend, bool dis
+ 
+ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
+     GGML_UNUSED(reg);
++    if (strcmp(name, "ggml_backend_cuda_get_graph_counters") == 0) {
++        return (void *) +[](uint64_t * out, int n) {
++            const uint64_t v[] = {g_gs_capture.load(), g_gs_replay.load(), g_gs_eager.load(), g_gs_warmup.load(), g_gs_disabled.load(),
++                                  g_gs_incompat_split.load(), g_gs_incompat_mmulid.load()};
++            for (int i = 0; i < (n < GS_N ? n : GS_N); ++i) out[i] = v[i];
++        };
++    }
+     if (strcmp(name, "ggml_backend_cuda_get_graph_stats") == 0) {
+         return (void *) +[](ggml_backend_t backend, uint64_t * captures, uint64_t * replays) {
+             GGML_ASSERT(ggml_backend_is_cuda(backend));
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index e80d9c8..838d9ce 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -6404,6 +6404,21 @@ std::shared_ptr<omni_models> omni_models_load(struct common_params * params,
+     return models;
+ }
+ 
++// M02 graph-stats: cumulative outcome counters of the ggml-cuda graph path (capture / replay /
++// eager / warmup / disabled / incompatible split / incompatible mul_mat_id). Printed per FC unit.
++static void omni_print_graph_counters() {
++    ggml_backend_reg_t reg = ggml_backend_reg_by_name("CUDA");
++    if (!reg) return;
++    using getter_t = void (*)(uint64_t *, int);
++    static getter_t getter = (getter_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cuda_get_graph_counters");
++    if (!getter) return;
++    uint64_t v[7] = {0, 0, 0, 0, 0, 0, 0};
++    getter(v, 7);
++    print_with_timestamp("[prof] graph capture=%llu replay=%llu eager=%llu warmup=%llu disabled=%llu incompat_split=%llu incompat_mmulid=%llu\n",
++                         (unsigned long long) v[0], (unsigned long long) v[1], (unsigned long long) v[2], (unsigned long long) v[3],
++                         (unsigned long long) v[4], (unsigned long long) v[5], (unsigned long long) v[6]);
++}
++
+ // O5 only: let ggml-cuda cache CUDA graphs per graph structure (decode with and
+ // without the embeddings output, TTS prefill and decode each keep their own
+ // graph instead of overwriting each other). Same kernels, fewer eager steps and
+@@ -13795,6 +13810,7 @@ static bool duplex_decode_non_spoken_o5(omni_context * ctx_omni, common_params *
+         print_with_timestamp("[prof] llm decode (fc non-spoken) n_past=%d->%d tokens=%d ms=%.1f steps=%d\n",
+                              n_past_ns0, n_past_after_decode, n_past_after_decode - n_past_ns0, ns_ms, used);
+         ctx_omni->fc_last_non_spoken_ms.store(ns_ms, std::memory_order_relaxed);  // M02 metrics v2
++        omni_print_graph_counters();
+         fc_finish_unit_kv_window(ctx_omni);
+     }
+     return true;

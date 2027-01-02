@@ -46,8 +46,28 @@ PATCHED = {"apm-igpu":"apm-igpu.patch","projector-igpu":"projector-igpu.patch",
            # Token2Wav attribution on top of the index fix (metrics-t2w.patch): per-unit vocoder time summed
            # over the unit's T2W events, metrics event released when the unit's T2W stream closes
            "m02-t02-t2w":"m02/patches/apm-fix+metrics+t2w.patch","m02-t03-t2w":"m02/patches/apm-fix+g01+metrics+t2w.patch",
-           "m02-t03-ovapm":"m02/patches/apm-fix+g01+metrics+ovapm.patch"}
+           "m02-t03-ovapm":"m02/patches/apm-fix+g01+metrics+ovapm.patch",
+           # M02.2 uniform measurement version (metrics-v2.patch, supersedes metrics-t2w): Token2Wav
+           # attribution released through one path (close / timeout / overflow / interrupt, stamped
+           # t2w_complete), a watchdog so the last unit does not wait for a successor, per-unit
+           # stage timings (prefill, spoken / non-spoken decode, VPM / APM, Talker prefill + total)
+           # and queue_depth on every plain-duplex event. m02-t02v2 = the formal baseline (no G01),
+           # m02-t03v2 = the first candidate (G01). Every later candidate is composed on these.
+           "m02-t02v2":"m02/patches/apm-fix+metrics+v2.patch","m02-t03v2":"m02/patches/apm-fix+g01+metrics+v2.patch",
+           # The same two plus graph-stats.patch (ggml-cuda graph outcome counters printed per FC unit):
+           # from here on every candidate and its baseline carry identical measurement code.
+           "m02-t02v2-gs":"m02/patches/apm-fix+metrics+v2+gs.patch","m02-t03v2-gs":"m02/patches/apm-fix+g01+metrics+v2+gs.patch",
+           # MMVQ / MMQ small-batch routing knob on the G01 measurement build (one-binary A/B, GGML_M02_MMVQ_OFF).
+           "m02-t03v2-knobs":"m02/patches/apm-fix+g01+metrics+v2+gs+knobs.patch",
+           # G02 compacted MoE tiling on G01, uniform measurement version.
+           "m02-g01g02-v2":"m02/patches/apm-fix+g01+g02+metrics+v2+gs.patch",
+           # G10a rocWMMA flash attention on the G01 measurement build (CMake flag below).
+           "m02-t03v2-wmma":"m02/patches/apm-fix+g01+metrics+v2+gs.patch",
+           # Attribution build, never a comparison arm: segment device sync (OMNI_ATTRIB_SYNC=1) + MMQ
+           # dispatch / expert histogram trace (GGML_CUDA_MMQ_TRACE=<csv>) on the G01 measurement build.
+           "m02-attrib-g01-v2":"m02/patches/apm-fix+g01+metrics+v2+gs+attrib+trace.patch"}
 CMAKE_EXTRA = {"m02-t03-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
+               "m02-t03v2-wmma":"-DGGML_HIP_ROCWMMA_FATTN=ON",
                "m02-t03-ovapm":["-DENABLE_OV_APM=ON","-DOV_ROOT=" + (Path(__file__).resolve().parent / ".local/m02/venv-ov/Lib/site-packages/openvino").as_posix()],
                "m02-t03-ort":["-DENABLE_ORT_VISION=ON","-DORT_ROOT=C:/Program Files/RyzenAI/1.7.1/onnxruntime"]}
 COMPAT = r.ROOT/"perf"/"windows-compat.patch"  # applied to B0 and every candidate when present

@@ -11,9 +11,14 @@ one-sided 95% upper bound of that ratio from a bootstrap that resamples whole se
 units, and never the mean's bound in place of the P95's). Correctness: tool calls and valid receipts.
 
 Evidence grade of the comparison (also in the JSON): FINAL (>= 25 independent session pairs),
-AB_10 (>= 10 pairs), PRELIMINARY (fewer - every screening result), INVALID (contract mismatch,
-a failed session, or a contaminated run). A mismatch or failed session exits with code 2 unless
---force, in which case the report is still written but graded INVALID.
+AB_10 (>= 10 pairs), PRELIMINARY (fewer - every screening result; also any comparison that is not
+backed by alternating engine processes, or a side whose fingerprint is missing), INVALID (contract
+mismatch, a failed session, a contaminated run, an incomplete load picture, a compile that overlapped,
+a --functional run, fewer sessions than planned, or a per-unit mapping the validator rejects).
+
+Exit codes: 0 = report written and the comparison is valid at some grade; 2 = the contract does not
+hold (no report unless --force); 3 = INVALID for any reason (report written). Automation promotes
+nothing unless the exit code is 0.
 """
 import argparse
 import importlib.util
@@ -31,31 +36,63 @@ def _load(name):
     return module
 
 
-analyze, pairing = _load("analyze_latency"), _load("pairing")
+analyze, pairing, validator = _load("analyze_latency"), _load("pairing"), _load("validate_metrics")
 
 
 def measured(folder, mode):
     return [s for s in analyze.load(folder, True) if s["mode"] == mode and s["completed"] and not s["warm"]]
 
 
-def contaminated(folder):
-    """A run whose load picture shows a foreign process on the engine's adapter (>= 5%), or on
-    another adapter such as the NPU (>= 20%), in the before/after snapshots or in the continuous
-    per-second record. Runs made before load.json existed are judged from their snapshots only,
-    with no adapter knowledge, so anything >= 5% on any engine counts (conservative)."""
-    load = pairing._json(folder / "load.json")
-    if load:
-        return {"snapshots": load.get("hot_snapshots") or [], "continuous": load.get("contaminated"),
-                "functional_only": bool((pairing._json(folder / "result.json") or {}).get("functional_only")),
-                "any": bool(load.get("contaminated")) or bool((pairing._json(folder / "result.json") or {}).get("functional_only"))}
+def run_verdict(folder):
+    """One verdict for one run from everything the runner recorded. `any` true = not a timing result.
+    Load: a foreign process on the engine's adapter (>= 5%) or on another adapter such as the NPU
+    (>= 20%), in the before/after snapshots or in the continuous per-second record; a missing phase
+    (before, during, after) or an unreadable counter is not a clean window; a compile that overlapped
+    the run invalidates it. --functional runs are correctness-only. Every planned session must have
+    completed, and validate_metrics must accept the per-unit mapping. Runs made before load.json
+    existed are judged from their snapshots only and downgraded (never promoted above PRELIMINARY)."""
     ident = pairing._json(folder / "identity.json")
     result = pairing._json(folder / "result.json")
-    foreign = []
-    for phase, rows in (("before", ident.get("gpu_busy_before") or []), ("after", result.get("gpu_busy_after") or [])):
-        for r in rows:
-            if r.get("engtype") in ("compute", "copy", "video_decode", "video_encode", "3d") and float(r.get("pct") or 0) >= 5:
-                foreign.append({"phase": phase, **r})
-    return {"snapshots": foreign, "continuous": None, "any": bool(foreign)}
+    load = pairing._json(folder / "load.json")
+    checks, downgraded = {}, []
+    if load:
+        if "phases" in load:
+            checks["monitoring_complete"] = bool(load.get("monitoring_complete"))
+        else:
+            # a load.json written before the after-snapshot ordering fix: reconstruct from result.json
+            samples = int(((result.get("metrics") or {}).get("samples")) or 0)
+            legacy = bool(ident.get("gpu_busy_before") is not None) and bool(result.get("gpu_busy_after") is not None) and samples > 0
+            checks["monitoring_complete"] = legacy
+            if legacy:
+                downgraded.append("load.json without phase record: judged from snapshots + metrics.csv")
+        checks["load_clean"] = not load.get("contaminated") and not load.get("hot_snapshots") and not load.get("contaminated")
+    else:
+        foreign = []
+        for phase, rows in (("before", ident.get("gpu_busy_before") or []), ("after", result.get("gpu_busy_after") or [])):
+            for r in rows:
+                if r.get("engtype") in ("compute", "copy", "video_decode", "video_encode", "3d") and float(r.get("pct") or 0) >= 5:
+                    foreign.append({"phase": phase, **r})
+        checks["load_clean"] = not foreign
+        downgraded.append("no load.json: snapshots only, no continuous record")
+    checks["timing_run"] = not bool(result.get("functional_only"))
+    checks["no_build_overlap"] = not bool(result.get("load_during_build"))
+    planned = [s for s in (ident.get("sessions") or []) if not s.get("warm")]
+    done = [s for s in (result.get("sessions") or []) if s.get("completed") and not s.get("warm")]
+    checks["all_planned_sessions_completed"] = (not planned) or (len(done) == len(planned))
+    checks["stage_completed"] = bool(result.get("stage_completed"))
+    mapping = validator.validate(folder)
+    checks["validate_metrics"] = bool(mapping["ok"])
+    return {"checks": checks, "downgraded": downgraded, "functional_only": bool(result.get("functional_only")),
+            "planned": len(planned), "completed": len(done), "validate": mapping,
+            "any": not all(checks.values())}
+
+
+# kept for the older callers and the unit tests
+def contaminated(folder):
+    v = run_verdict(folder)
+    load = pairing._json(folder / "load.json")
+    return {"snapshots": (load or {}).get("hot_snapshots") or [], "continuous": (load or {}).get("contaminated"),
+            "functional_only": v["functional_only"], "any": v["any"], "checks": v["checks"]}
 
 
 def main():
@@ -78,16 +115,31 @@ def main():
     check = pairing.pair_runs(bases, cands, args.mode, args.variable_toggle)
     base = [s for f in bases for s in measured(f, args.mode)]
     cand = [s for f in cands for s in measured(f, args.mode)]
-    pollution = {f.name: contaminated(f) for f in bases + cands}
-    valid = check["ok"] and not any(p["any"] for p in pollution.values())
-    grade = analyze.evidence_level(len(check["pairs"]) if check["ok"] else 0, valid)
-    report = {"mode": args.mode, "label": args.label, "quantile": args.quantile, "evidence": grade,
+    verdicts = {f: run_verdict(f) for f in bases + cands}
+    pollution = {f.name: {"any": v["any"], "checks": v["checks"], "functional_only": v["functional_only"]} for f, v in verdicts.items()}
+    valid = check["ok"] and not any(v["any"] for v in verdicts.values())
+    pairs = len(check["pairs"]) if check["ok"] else 0
+    grade = analyze.evidence_level(pairs, valid)
+    caps = []
+    # AB_10 and FINAL need independent alternating engine processes: one process running three
+    # sessions and then the other process running three shares a warm process on each side
+    if valid and check.get("schedule") != "alternating" and pairs >= analyze.EVIDENCE[-1][0]:
+        caps.append(f"schedule={check.get('schedule')} (not alternating processes)")
+    downgraded = sorted(set(check["downgraded"]) | {f.name for f, v in verdicts.items() if v["downgraded"]})
+    if valid and downgraded and pairs >= 10:
+        caps.append("missing fingerprint or legacy load record on " + ", ".join(downgraded))
+    if valid and caps and grade != "PRELIMINARY":
+        grade = "PRELIMINARY"
+    report = {"mode": args.mode, "label": args.label, "quantile": args.quantile, "evidence": grade, "caps": caps,
               "baseline": [f.name for f in bases], "candidate": [f.name for f in cands],
-              "schedule": check.get("schedule"), "pairing": check, "load": pollution,
+              "schedule": check.get("schedule"), "processes": check.get("processes"), "pairing": check, "load": pollution,
+              "verdicts": {f.name: {"checks": v["checks"], "downgraded": v["downgraded"], "planned": v["planned"], "completed": v["completed"]} for f, v in verdicts.items()},
               "sessions": {"baseline": len(base), "candidate": len(cand)}, "metrics": {}}
     head = (f"{args.label} vs {', '.join(report['baseline'])} ({args.mode}, {len(base)} vs {len(cand)} measured sessions, warm-ups excluded, "
             f"quantile={args.quantile})")
-    lines = [head, f"evidence: {grade} (pairs={len(check['pairs'])}, schedule={check.get('schedule')})"]
+    lines = [head, f"evidence: {grade} (pairs={pairs}, schedule={check.get('schedule')}, processes={json.dumps(check.get('processes'))})"]
+    if caps:
+        lines.append("capped at PRELIMINARY: " + "; ".join(caps))
     if check.get("variable_toggle"):
         vt = check["variable_toggle"]
         lines.append(f"variable (one binary, environment): {vt['key']} baseline={vt['values']['baseline']} candidate={vt['values']['candidate']}")
@@ -95,7 +147,11 @@ def main():
         lines.append("contract: " + ("; ".join(check["mismatches"] + check["failed"]) or "holds"))
         if check["warnings"]:
             lines.append("warnings: " + "; ".join(check["warnings"]))
-    dirty = [f"{k}: {v['snapshots']}" for k, v in pollution.items() if v["snapshots"]]
+    failed_checks = {f.name: [n for n, c in v["checks"].items() if not c] for f, v in verdicts.items()}
+    failed_checks = {k: v for k, v in failed_checks.items() if v}
+    if failed_checks:
+        lines.append("run checks failed: " + "; ".join(f"{k}: {v}" for k, v in failed_checks.items()))
+    dirty = [f"{f.name}: {pairing._json(f / 'load.json').get('hot_snapshots')}" for f in bases + cands if (pairing._json(f / "load.json") or {}).get("hot_snapshots")]
     if dirty:
         lines.append("foreign GPU/NPU load in snapshots: " + "; ".join(dirty))
     lines += ["variable: baseline exe " + check["variable"]["baseline"]["exe_sha256"][:12] + " candidate exe " + check["variable"]["candidate"]["exe_sha256"][:12],
@@ -122,8 +178,11 @@ def main():
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    if not check["ok"] and not args.force:
-        sys.exit(2)
+    # the structured conclusion decides the exit code, not the flag that let the report be written
+    if not check["ok"]:
+        sys.exit(3 if args.force else 2)
+    if grade == "INVALID":
+        sys.exit(3)
 
 
 if __name__ == "__main__":

@@ -1,13 +1,17 @@
-"""Validate the per-unit timing attribution of an FC run (the M02-T01/T02/T03 acceptance check).
+"""Validate the per-unit accounting of a run (the M02-T01/T02/T03 acceptance check).
 
     python perf/m02/validate_metrics.py <run-folder> [...] [--json out.json]
 
-For every agent session: inputs sent == units started == units committed == metrics events, every
-metrics event carries the unit_index of its own input (the stock engine read fc_unit_index one unit
-behind), no duplicate unit/input, spoken PCM and tool calls belong to committed units, and every
-unit that produced speech has TTS / Token2Wav timings of its own (not the previous unit's). Chat
-sessions: every echoed input_id was sent and each turn ends with response.done. Prints one line per
-session and exits with code 1 when any session fails.
+Agent sessions: inputs sent == units started == units committed == metrics events, every metrics
+event carries the unit_index of its own input (the stock engine read fc_unit_index one unit behind),
+no duplicate unit/input, spoken PCM and tool calls belong to committed units, every unit that
+produced speech has a Token2Wav timing of its own (not the previous unit's), and the event log was
+not truncated. How each unit's metrics event was released (close / timeout / overflow / interrupt)
+and whether its vocoder total is complete are reported per session; a spoken unit whose vocoder
+time was never measured fails the session, a unit released with a partial total is counted.
+Chat sessions: every echoed input_id was sent and, with the recording client, every sent input was
+echoed (silent units as listen deltas), each turn ends with response.done, and the client-observed
+backlog is reported. Prints one line per session and exits with code 1 when any session fails.
 """
 import argparse
 import json
@@ -25,6 +29,17 @@ def session_rows(folder):
     return out
 
 
+def backlog_slope(points):
+    """Least-squares slope of the backlog curve in inputs per minute; positive = the queue grows."""
+    if len(points) < 3:
+        return None
+    xs = [p[0] / 60000.0 for p in points]
+    ys = [p[1] for p in points]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    den = sum((x - mx) ** 2 for x in xs)
+    return round(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den, 3) if den else None
+
+
 def check_agent(d):
     """started and metrics events echo the input_id, committed ones only the unit_index; the
     client's unit rows give the input -> unit mapping (from response.unit.started)."""
@@ -36,6 +51,8 @@ def check_agent(d):
     committed = [e for e in events if e[1] == "response.unit.committed"]
     metrics = [e for e in events if e[1] == "response.unit.metrics"]
     errors = []
+    if d.get("events_truncated"):
+        errors.append(f"event log truncated ({d.get('dropped_rows')} rows dropped at {d.get('max_events')}): nothing can be verified from it")
     if not (len(units) == len(started) == len(committed) == len(metrics)):
         errors.append(f"count inputs={len(units)} started={len(started)} committed={len(committed)} metrics={len(metrics)}")
     if len({e[3] for e in started}) != len(started) or {e[3] for e in started} != inputs:
@@ -57,6 +74,14 @@ def check_agent(d):
     no_t2w = [u["input"] for u in units if u.get("unit") in pcm_units and (u.get("metrics") or {}).get("cost_token2wav_ms") is None]
     if no_t2w:
         errors.append(f"{len(no_t2w)} spoken units without their Token2Wav timing (first {no_t2w[:3]})")
+    # how each metrics event was released and whether its vocoder total is whole (metrics v2 engine)
+    release, partial = {}, {}
+    for u in units:
+        m = u.get("metrics") or {}
+        if "t2w_release" in m:
+            release[m["t2w_release"]] = release.get(m["t2w_release"], 0) + 1
+        if m.get("t2w_complete") is False:
+            partial["spoken" if u.get("unit") in pcm_units else "listen"] = partial.get("spoken" if u.get("unit") in pcm_units else "listen", 0) + 1
     tools = d.get("tools") or []
     orphan = [t for t in tools if t.get("unit") not in own]
     if orphan:
@@ -67,9 +92,11 @@ def check_agent(d):
     if neg:
         errors.append(f"negative unit_index on metrics: {neg[:3]}")
     first_input = min(inputs) if inputs else None
+    staged = sum(1 for u in units if (u.get("metrics") or {}).get("spoken_ms") is not None)
     return {"inputs": len(units), "started": len(started), "committed": len(committed), "metrics": len(metrics),
             "first_unit_index": unit_of.get(first_input), "first_metrics_index": next((e[2] for e in metrics if e[3] == first_input), None),
-            "speech_units": len(pcm_units), "tools": len(tools), "valid_acked": (d.get("summary") or {}).get("valid_acked"), "errors": errors}
+            "speech_units": len(pcm_units), "tools": len(tools), "valid_acked": (d.get("summary") or {}).get("valid_acked"),
+            "t2w_release": release, "t2w_partial": partial, "staged_units": staged, "init_sha256": d.get("init_sha256"), "errors": errors}
 
 
 def check_chat(d):
@@ -81,7 +108,25 @@ def check_chat(d):
     if echoed - sent:
         errors.append(f"audio echoed for {len(echoed - sent)} unsent input ids")
     with_audio = sum(1 for u in units if u.get("audio_chunks"))
-    return {"inputs": len(units), "units_with_audio": with_audio, "done_turns": len(done), "errors": errors}
+    out = {"inputs": len(units), "units_with_audio": with_audio, "done_turns": len(done), "errors": errors}
+    receipt = d.get("plain_receipt")
+    if receipt and all("echo_ms" in u for u in units):
+        # recording client: every input must come back, silent ones as listen deltas
+        missing = [u["input"] for u in units if u.get("echo_ms") is None]
+        if missing:
+            errors.append(f"{len(missing)} inputs never echoed by the engine (first {missing[:5]})")
+        back = receipt.get("backlog") or []
+        head = [p[1] for p in back[:60]]
+        tail = [p[1] for p in back[-60:]]
+        out.update(answered=receipt.get("answered"), listen=receipt.get("listen"),
+                   echo_ms=receipt.get("echo_ms"), backlog_max=max(back, key=lambda p: p[1])[1] if back else None,
+                   backlog_slope_per_min=backlog_slope(back), backlog_first_min=max(head) if head else None, backlog_last_min=max(tail) if tail else None,
+                   init_sha256=d.get("init_sha256"), truncated=bool(d.get("events_truncated")))
+        if d.get("events_truncated"):
+            errors.append(f"event log truncated ({d.get('dropped_rows')} rows dropped)")
+    else:
+        out["receipt"] = "legacy client (audio echoes only)"
+    return out
 
 
 def validate(folder):
@@ -104,11 +149,16 @@ def main():
     print("run | session | warm | inputs | started | committed | metrics | first unit/metrics idx | speech units | tools | valid | result")
     for rep in reports:
         for r in rep["sessions"]:
-            agent = "mode" in r or "metrics" in r
             cells = [str(r.get(k, "-")) for k in ("inputs", "started", "committed", "metrics")] if "metrics" in r or "started" in r else ["-"] * 4
             print(f"{rep['run']} | {r['session']} | {int(r['warm'])} | " + " | ".join(cells) +
                   f" | {str(r.get('first_unit_index', '-'))}/{str(r.get('first_metrics_index', '-'))} | {r.get('speech_units', r.get('units_with_audio', '-'))} | "
                   f"{r.get('tools', '-')} | {r.get('valid_acked', '-')} | {'PASS' if r['ok'] else 'FAIL: ' + '; '.join(r['errors'])}")
+            if r.get("t2w_release") or r.get("t2w_partial"):
+                print(f"    t2w release {json.dumps(r['t2w_release'])} partial {json.dumps(r['t2w_partial'])} staged_units {r.get('staged_units')}")
+            if r.get("answered") is not None:
+                em = r.get("echo_ms") or {}
+                print(f"    receipt answered {r['answered']}/{r['inputs']} listen {r['listen']} echo p50/p95 {em.get('p50', '-')}/{em.get('p95', '-')} ms; "
+                      f"backlog max {r['backlog_max']} slope {r['backlog_slope_per_min']}/min first/last min {r['backlog_first_min']}/{r['backlog_last_min']}")
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(reports, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

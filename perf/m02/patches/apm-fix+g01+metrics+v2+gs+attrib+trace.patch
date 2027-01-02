@@ -1,0 +1,815 @@
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index 5282176..c20ef0f 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -3262,6 +3262,12 @@ static void ggml_backend_cuda_synchronize(ggml_backend_t backend) {
+     GGML_UNUSED(backend);
+ }
+ 
++// M02 graph-stats: process-wide outcome counters of the CUDA/HIP graph path, read through the
++// "ggml_backend_cuda_get_graph_counters" reg proc. Measurement only.
++static std::atomic<uint64_t> g_gs_capture{0}, g_gs_replay{0}, g_gs_eager{0}, g_gs_warmup{0}, g_gs_disabled{0};
++static std::atomic<uint64_t> g_gs_incompat_split{0}, g_gs_incompat_mmulid{0};
++enum { GS_CAPTURE = 0, GS_REPLAY, GS_EAGER, GS_WARMUP, GS_DISABLED, GS_INCOMPAT_SPLIT, GS_INCOMPAT_MMULID, GS_N };
++
+ #ifdef USE_CUDA_GRAPH
+ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+ 
+@@ -3277,6 +3283,7 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+ 
+         if (node->src[0] && node->src[0]->buffer && ggml_backend_buft_is_cuda_split(node->src[0]->buffer->buft)) {
+             use_cuda_graph = false; // Split buffers are not supported by CUDA graph capture
++            g_gs_incompat_split.fetch_add(1, std::memory_order_relaxed);
+ #ifndef NDEBUG
+             GGML_LOG_DEBUG("%s: disabling CUDA graphs due to split buffer\n", __func__);
+ #endif
+@@ -3291,6 +3298,7 @@ static bool ggml_cuda_graph_check_compability(ggml_cgraph * cgraph) {
+                 // TODO: figure out a way to enable for larger batch sizes, without hurting performance
+                 // ref: https://github.com/ggml-org/llama.cpp/pull/18958
+                 use_cuda_graph = false;
++                g_gs_incompat_mmulid.fetch_add(1, std::memory_order_relaxed);
+ #ifndef NDEBUG
+                 GGML_LOG_DEBUG("%s: disabling CUDA graphs due to unsupported node type\n", __func__);
+ #endif
+@@ -4576,6 +4584,9 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+             const bool graph_compatible = ggml_cuda_graph_check_compability(cgraph);
+             if (graph_compatible) {
+                 const bool properties_changed = ggml_cuda_graph_update_required(cuda_ctx, cgraph, graph_key);
++                if (!graph->warmup_complete) {
++                    g_gs_warmup.fetch_add(1, std::memory_order_relaxed);
++                }
+ 
+                 if (!graph->warmup_complete) {
+                     // Warmup: need at least 2 calls with no property change on the 2nd call
+@@ -4610,6 +4621,21 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+     }
+ #endif // USE_CUDA_GRAPH
+ 
++#ifdef USE_CUDA_GRAPH
++    if (use_cuda_graph) {
++        if (cuda_graph_update_required) {
++            g_gs_capture.fetch_add(1, std::memory_order_relaxed);
++        } else {
++            g_gs_replay.fetch_add(1, std::memory_order_relaxed);
++        }
++    } else if (graph_key != nullptr && !cuda_ctx->cuda_graph(graph_key)->is_enabled()) {
++        g_gs_disabled.fetch_add(1, std::memory_order_relaxed);
++    } else {
++        g_gs_eager.fetch_add(1, std::memory_order_relaxed);
++    }
++#else
++    g_gs_eager.fetch_add(1, std::memory_order_relaxed);
++#endif
+     if (use_cuda_graph && cuda_graph_update_required) {
+         // Start CUDA graph capture
+         {
+@@ -5764,6 +5790,13 @@ static void ggml_backend_cuda_set_disable_graph(ggml_backend_t backend, bool dis
+ 
+ static void * ggml_backend_cuda_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
+     GGML_UNUSED(reg);
++    if (strcmp(name, "ggml_backend_cuda_get_graph_counters") == 0) {
++        return (void *) +[](uint64_t * out, int n) {
++            const uint64_t v[] = {g_gs_capture.load(), g_gs_replay.load(), g_gs_eager.load(), g_gs_warmup.load(), g_gs_disabled.load(),
++                                  g_gs_incompat_split.load(), g_gs_incompat_mmulid.load()};
++            for (int i = 0; i < (n < GS_N ? n : GS_N); ++i) out[i] = v[i];
++        };
++    }
+     if (strcmp(name, "ggml_backend_cuda_get_graph_stats") == 0) {
+         return (void *) +[](ggml_backend_t backend, uint64_t * captures, uint64_t * replays) {
+             GGML_ASSERT(ggml_backend_is_cuda(backend));
+diff --git a/ggml/src/ggml-cuda/mmq.cuh b/ggml/src/ggml-cuda/mmq.cuh
+index 393a189..a7f7e52 100644
+--- a/ggml/src/ggml-cuda/mmq.cuh
++++ b/ggml/src/ggml-cuda/mmq.cuh
+@@ -4053,6 +4053,90 @@ static void launch_mul_mat_q(ggml_backend_cuda_context & ctx, const mmq_args & a
+     }
+ }
+ 
++
++// M02 attribution trace: one CSV line per MMQ launch with the real dispatch (tile width, grid,
++// shared memory) and, for MoE, the token histogram read back from expert_bounds. Host side only and
++// gated by GGML_CUDA_MMQ_TRACE=<csv path>; it copies expert_bounds synchronously, so run it with
++// GGML_CUDA_DISABLE_GRAPHS=1 and never take a performance number from a traced process.
++#include <algorithm>
++#include <cstdio>
++#include <cstdlib>
++#include <vector>
++
++static bool mmq_trace_wanted() {
++    static const bool on = [] { const char * p = std::getenv("GGML_CUDA_MMQ_TRACE"); return p && *p; }();
++    return on;
++}
++
++static FILE * mmq_trace_file() {
++    static FILE * f = [] () -> FILE * {
++        const char * p = std::getenv("GGML_CUDA_MMQ_TRACE");
++        if (!p || !*p) {
++            return nullptr;
++        }
++        FILE * out = fopen(p, "a");
++        if (out) {
++            fprintf(out, "type,cc,wmma,mfma,nrows_x,ncols_x,ncols_dst,ncols_y,nrows_dst,nchannels_x,nchannels_y,nsamples_x,nsamples_y,"
++                         "ncols_max,ncols_per_expert,g01_tile_target,mmq_x_max,mmq_x_best,mmq_y,nwarps,warp_size,granularity,nbytes_shared,"
++                         "nty,ntx,ntzw,blocks_total,use_stream_k,expert_bounds,experts_nonempty,tokens_min,tokens_med,tokens_max,"
++                         "tiles_hit_sum,blocks_nonempty\n");
++            fflush(out);
++        }
++        return out;
++    }();
++    return f;
++}
++
++template <ggml_type type>
++static void mmq_trace_record(const mmq_args & args, const int cc, const int warp_size, const int nwarps,
++                             const int mmq_y, const int mmq_x_max, const int mmq_x_best, const bool use_stream_k) {
++    FILE * out = mmq_trace_file();
++    if (!out) {
++        return;
++    }
++    const int nty  = (int) ((args.nrows_x + mmq_y - 1) / mmq_y);
++    const int ntx  = (int) ((args.ncols_max + mmq_x_best - 1) / mmq_x_best);
++    const int ntzw = (int) (args.nchannels_y * args.nsamples_y);
++    int experts_nonempty = 0, tokens_min = 0, tokens_med = 0, tokens_max = 0, tiles_hit_sum = 0;
++    std::vector<int> counts;
++    if (args.expert_bounds != nullptr && args.nsamples_y == 1) {
++        std::vector<int32_t> bounds(args.nchannels_y + 1, -1);
++        if (cudaMemcpy(bounds.data(), args.expert_bounds, bounds.size() * sizeof(int32_t), cudaMemcpyDeviceToHost) == cudaSuccess) {
++            const int ncols = (int) args.ncols_max;
++            for (int64_t z = 0; z < args.nchannels_y; ++z) {
++                const int lo = bounds[z], hi = bounds[z + 1];
++                const int n = hi - lo;
++                counts.push_back(n);
++                if (n > 0) {
++                    experts_nonempty++;
++                    const int first = std::min(lo, ncols) / mmq_x_best;
++                    const int last  = (std::min(hi, ncols) + mmq_x_best - 1) / mmq_x_best;
++                    tiles_hit_sum += std::max(0, last - first);
++                }
++            }
++            std::sort(counts.begin(), counts.end());
++            if (!counts.empty()) {
++                tokens_min = counts.front();
++                tokens_med = counts[counts.size() / 2];
++                tokens_max = counts.back();
++            }
++        }
++    }
++    const int64_t ncols_per_expert = args.nchannels_y > 0 ? (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y : 0;
++    // what G01 (AMD PR 39) would tile over on RDNA3.5; equals ncols_max when the build has no G01
++    const int64_t g01_tile_target = (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc))
++        ? (2 * ncols_per_expert < args.ncols_max ? 2 * ncols_per_expert : args.ncols_max) : args.ncols_max;
++    fprintf(out, "%s,%d,%d,%d,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%lld,%d,%d,%d,%d,%d,%d,%zu,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\n",
++            ggml_type_name(type), cc, (int) amd_wmma_available(cc), (int) amd_mfma_available(cc),
++            (long long) args.nrows_x, (long long) args.ncols_x, (long long) args.ncols_dst, (long long) args.ncols_y, (long long) args.nrows_dst,
++            (long long) args.nchannels_x, (long long) args.nchannels_y, (long long) args.nsamples_x, (long long) args.nsamples_y,
++            (long long) args.ncols_max, (long long) ncols_per_expert, (long long) g01_tile_target, mmq_x_max, mmq_x_best, mmq_y, nwarps, warp_size,
++            mmq_get_granularity_host(mmq_x_best, cc),
++            (size_t) mmq_get_nbytes_shared<type>(mmq_x_best, mmq_y, cc, warp_size, nwarps),
++            nty, ntx, ntzw, nty * ntx * ntzw, (int) use_stream_k, args.expert_bounds != nullptr, experts_nonempty, tokens_min, tokens_med, tokens_max,
++            tiles_hit_sum, nty * tiles_hit_sum);
++    fflush(out);
++}
+ template <ggml_type type>
+ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cudaStream_t stream) {
+     const int    id     = ggml_cuda_get_device();
+@@ -4067,6 +4151,19 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+     int mmq_x_best  = 0;
+     int ntiles_x_best = INT_MAX;
+ 
++    // ncols_max assumes every token can land in a single tile column range; for MoE that is the
++    // worst case of all tokens routed to one expert, but experts typically receive only
++    // ncols_dst/nchannels_y tokens. Tiling over ~2x that average keeps the common per-expert
++    // tiles filled instead of mostly empty; the 2x covers routing imbalance and larger batches
++    // converge back to ncols_max.
++    // Restricted to RDNA3.5, the only arch this MoE tile sizing was tuned/validated on.
++    // (M02 G01: hand port of AMD-Ecosystem/llama.cpp PR 39, fee8f992, onto OpenBMB de250a94.)
++    int64_t ncols_to_tile = args.ncols_max;
++    if (args.expert_bounds != nullptr && GGML_CUDA_CC_IS_RDNA3_5(cc)) {
++        const int64_t ncols_per_expert = (args.ncols_dst + args.nchannels_y - 1) / args.nchannels_y;
++        ncols_to_tile = 2*ncols_per_expert < args.ncols_max ? 2*ncols_per_expert : args.ncols_max;
++    }
++
+     for (int mmq_x = 8; mmq_x <= mmq_x_max && ntiles_x_best > 1; mmq_x += 8) {
+         const int granularity = mmq_get_granularity_host(mmq_x, cc);
+ 
+@@ -4074,7 +4171,7 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+             continue;
+         }
+ 
+-        const int ntiles_x = (args.ncols_max + mmq_x - 1) / mmq_x;
++        const int ntiles_x = (ncols_to_tile + mmq_x - 1) / mmq_x;
+ 
+         if (ntiles_x < ntiles_x_best) {
+             mmq_x_best = mmq_x;
+@@ -4082,6 +4179,10 @@ void mul_mat_q_case(ggml_backend_cuda_context & ctx, const mmq_args & args, cuda
+         }
+     }
+ 
++    if (mmq_trace_wanted()) {
++        mmq_trace_record<type>(args, cc, warp_size, nwarps, mmq_y, mmq_x_max, mmq_x_best, args.use_stream_k);
++    }
++
+     switch (mmq_x_best) {
+         case   8:
+             launch_mul_mat_q<type,   8>(ctx, args, stream);
+diff --git a/tools/omni/audition.cpp b/tools/omni/audition.cpp
+index 3e0ee52..fbc2b30 100644
+--- a/tools/omni/audition.cpp
++++ b/tools/omni/audition.cpp
+@@ -247,6 +247,7 @@ struct audition_weights {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -326,6 +327,7 @@ struct audition_ctx {
+             }
+             if (!backend) {
+                 backend = ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_GPU, nullptr);
++                backend = backend ? backend : ggml_backend_init_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU, nullptr);
+             }
+         }
+ 
+@@ -360,6 +362,25 @@ struct audition_ctx {
+     }
+ };
+ 
++// ggml_conv_1d hardcodes an F16 im2col and passes it as the MUL_MAT src0 with
++// the weights as src1. The CPU backend only accepts F32 activations as src1,
++// so F16 conv weights fail the scheduler. Use an F32 im2col and keep the
++// weights as src0 (F16 weights x F32 activations is supported everywhere).
++static ggml_tensor * audition_conv_1d_ph(
++        ggml_context * ctx,
++        ggml_tensor  * weight,
++        ggml_tensor  * input,
++        int            stride,
++        int            dilation) {
++    ggml_tensor * im2col = ggml_im2col(ctx, weight, input, stride, 0, weight->ne[0] / 2, 0, dilation, 0, false, GGML_TYPE_F32);
++    ggml_tensor * result = ggml_mul_mat(
++        ctx,
++        ggml_reshape_2d(ctx, weight, weight->ne[0] * weight->ne[1], weight->ne[2]),
++        ggml_reshape_2d(ctx, im2col, im2col->ne[0], im2col->ne[2] * im2col->ne[1]));
++    result = ggml_cont(ctx, ggml_transpose(ctx, result));
++    return ggml_reshape_3d(ctx, result, im2col->ne[1], weight->ne[2], im2col->ne[2]);
++}
++
+ struct audition_graph {
+     audition_ctx * ctx;
+     const audition_model & model;
+@@ -456,12 +477,12 @@ struct audition_graph {
+             //         model.whisper_e_conv_1_w->ne[2], model.whisper_e_conv_1_w->ne[3]);
+             
+             // conv1
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_1_w, cur, 1, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_1_b);
+             cur = ggml_gelu(ctx0, cur);
+             
+             // conv2 (stride=2, downsample)
+-            cur = ggml_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
++            cur = audition_conv_1d_ph(ctx0, model.whisper_e_conv_2_w, cur, 2, 1);
+             cur = ggml_add(ctx0, cur, model.whisper_e_conv_2_b);
+             cur = ggml_gelu(ctx0, cur);
+ 
+diff --git a/tools/omni/omni.cpp b/tools/omni/omni.cpp
+index 5abce0f..fe16e58 100644
+--- a/tools/omni/omni.cpp
++++ b/tools/omni/omni.cpp
+@@ -6085,6 +6085,12 @@ static bool enqueue_tts(omni_context * ctx, std::unique_ptr<LLMOut> out) {
+ 
+ static void duplex_start_threads(omni_context * ctx_omni, common_params * params);
+ static void duplex_stop_threads(omni_context * ctx_omni);
++
++int omni_duplex_queue_depth(const omni_context * ctx_omni) {
++    if (!ctx_omni || !ctx_omni->duplex) return 0;
++    // admitted at submission, released when the unit's decode is done: the backlog the engine owes
++    return std::max(0, ctx_omni->duplex->in_flight_prefill.load(std::memory_order_relaxed));
++}
+ static bool duplex_prefill(omni_context * ctx_omni,
+                            const std::string & aud_fname,
+                            const std::string & img_fname,
+@@ -6097,6 +6103,24 @@ static bool duplex_decode(omni_context * ctx_omni,
+                           int round_idx);
+ 
+ 
++// M02 attribution: with OMNI_ATTRIB_SYNC=1 every [prof] segment ends on a completed device, so the
++// prefill / spoken / non-spoken lines carry their own GPU time instead of leaving the queued
++// prefill kernels to be drained (and timed) by the next synchronising decode. Attribution builds
++// only; the default is untouched (no synchronisation, no cost).
++static bool omni_attrib_sync_on() {
++    static const bool on = [] {
++        const char * e = std::getenv("OMNI_ATTRIB_SYNC");
++        return e && *e && *e != '0';
++    }();
++    return on;
++}
++
++static void omni_attrib_sync(struct llama_context * llm) {
++    if (omni_attrib_sync_on() && llm) {
++        llama_synchronize(llm);
++    }
++}
++
+ static bool omni_mem_trace_on() {
+     static const bool on = [] {
+         const char * e = std::getenv("LLAMA_OMNI_MEM_TRACE");
+@@ -6398,6 +6422,21 @@ std::shared_ptr<omni_models> omni_models_load(struct common_params * params,
+     return models;
+ }
+ 
++// M02 graph-stats: cumulative outcome counters of the ggml-cuda graph path (capture / replay /
++// eager / warmup / disabled / incompatible split / incompatible mul_mat_id). Printed per FC unit.
++static void omni_print_graph_counters() {
++    ggml_backend_reg_t reg = ggml_backend_reg_by_name("CUDA");
++    if (!reg) return;
++    using getter_t = void (*)(uint64_t *, int);
++    static getter_t getter = (getter_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_cuda_get_graph_counters");
++    if (!getter) return;
++    uint64_t v[7] = {0, 0, 0, 0, 0, 0, 0};
++    getter(v, 7);
++    print_with_timestamp("[prof] graph capture=%llu replay=%llu eager=%llu warmup=%llu disabled=%llu incompat_split=%llu incompat_mmulid=%llu\n",
++                         (unsigned long long) v[0], (unsigned long long) v[1], (unsigned long long) v[2], (unsigned long long) v[3],
++                         (unsigned long long) v[4], (unsigned long long) v[5], (unsigned long long) v[6]);
++}
++
+ // O5 only: let ggml-cuda cache CUDA graphs per graph structure (decode with and
+ // without the embeddings output, TTS prefill and decode each keep their own
+ // graph instead of overwriting each other). Same kernels, fewer eager steps and
+@@ -8823,7 +8862,8 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
+         n_past_tts = 0;
+     };
+     uint64_t generation = ctx_omni->tts_thread_info->audio_generation.load();
+-    auto push_t2w = [&](std::vector<int32_t> && tokens, bool is_final, bool is_chunk_end, int flush_mode, int round_idx, bool retry_start = false) {
++    auto push_t2w = [&](std::vector<int32_t> && tokens, bool is_final, bool is_chunk_end, int flush_mode, int round_idx, bool retry_start = false,
++                        double tts_prep_ms = -1.0, double tts_ms = -1.0) {
+         if (skip_wave) return;
+         if (!ctx_omni->t2w_thread_info) {
+             if (std::getenv("OMNI_T2W_DEBUG")) {
+@@ -8855,6 +8895,8 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
+             out->retry_start  = retry_start;
+             out->round_idx    = round_idx;
+             out->unit_index   = unit_idx;
++            out->tts_prep_ms  = tts_prep_ms;   // M02 metrics v2: this unit's Talker prefill / total
++            out->tts_ms       = tts_ms;
+             ctx_omni->t2w_thread_info->queue.push(out);
+         }
+         // Video admission may also be waiting on this condition.
+@@ -8976,7 +9018,10 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
+ 
+         std::vector<int> tokens;
+         std::vector<int32_t> packet;
++        const auto t_tts_prefill0 = std::chrono::high_resolution_clock::now();
++        double tts_prep_ms = -1.0;
+         if (ok && prefill_with_emb_tts(ctx_omni, params, cond.data(), n_cond, params->n_batch, &n_past_tts)) {
++            tts_prep_ms = std::chrono::duration<double, std::milli>(std::chrono::high_resolution_clock::now() - t_tts_prefill0).count();
+             std::vector<float> logits(num_audio_tokens);
+             const float temperature = ctx_omni->tts_temperature > 0.0f ? ctx_omni->tts_temperature : 1.0f;
+             for (int t = 0; t < max_new && !ctx_omni->break_event.load() &&
+@@ -9058,10 +9103,11 @@ void tts_thread_func_duplex_o5(struct omni_context * ctx_omni, common_params * p
+                            combined >= 10 && combined < omni::flow::Token2Mel::kDt;
+         first_pending = turn_start && !end_of_turn && ok && tokens.size() < 10 ? int(tokens.size()) : -1;
+         if (retry) print_with_timestamp("[speech] retry_first unit=%d\n", unit_idx);
+-        push_t2w(std::move(packet), end_of_turn, !end_of_turn, (turn_start || retry) ? 1 : 0, item->round_idx, retry);
++        const auto t_tts_now = std::chrono::high_resolution_clock::now();
++        const double talker_ms = std::chrono::duration<double, std::milli>(t_tts_now - t_talker_begin).count();
++        // the closing event of the unit carries the Talker's time for the metrics owner
++        push_t2w(std::move(packet), end_of_turn, !end_of_turn, (turn_start || retry) ? 1 : 0, item->round_idx, retry, tts_prep_ms, talker_ms);
+         {
+-            auto t_now = std::chrono::high_resolution_clock::now();
+-            double talker_ms = std::chrono::duration<double, std::milli>(t_now - t_talker_begin).count();
+             print_with_timestamp("[prof] tts unit=%d n_text=%d cond=%d n_audio=%d talker_ms=%.1f end=%d start=%d\n",
+                                  unit_idx, n_text, n_cond, (int) tokens.size(), talker_ms,
+                                  (int) end_of_turn, (int) turn_start);
+@@ -11561,11 +11607,20 @@ static void t2w_thread_func_o5(omni_context * ctx) {
+                 break;
+             }
+             if (ctx->break_event.load()) {
++                std::vector<int> discarded;
+                 while (!info.queue.empty()) {
++                    if (info.queue.front()->unit_index >= 0) discarded.push_back(info.queue.front()->unit_index);
+                     delete info.queue.front();
+                     info.queue.pop();
+                 }
+                 lock.unlock();
++                // M02 metrics v2: the units whose vocoder work was just discarded still close for
++                // the metrics owner (token2wav_ms = -1 marks the release as an interrupt)
++                if (ctx->unit_timing_cb) {
++                    std::sort(discarded.begin(), discarded.end());
++                    discarded.erase(std::unique(discarded.begin(), discarded.end()), discarded.end());
++                    for (int u : discarded) ctx->unit_timing_cb(u, -1.0, -1.0, -1.0, true);
++                }
+                 if (!session.abort_turn()) {
+                     LOG_ERR("O5 T2W abort failed\n");
+                     ctx->audio_failed.store(true);
+@@ -11687,8 +11742,13 @@ static void t2w_thread_func_o5(omni_context * ctx) {
+             new_turn = event->is_final;
+         }
+         if (ctx->unit_timing_cb) {
+-            const double t2w_unit_ms = (success && !event->audio_tokens.empty()) ? t2w_ms : -1.0;
+-            ctx->unit_timing_cb(event->unit_index, event->tts_prep_ms, event->tts_ms, t2w_unit_ms);
++            // M02: this event's vocoder time (a flush of an empty unit still costs the call; 0 when
++            // it failed) and whether it closes the unit's T2W stream (the same boundary that sends
++            // the unit's PCM). The metrics owner sums the former over the unit and releases the
++            // unit's metrics event on the latter.
++            const double t2w_unit_ms = success ? t2w_ms : 0.0;
++            const bool t2w_unit_done = !ctx->duplex_mode || event->is_chunk_end || event->is_final;
++            ctx->unit_timing_cb(event->unit_index, event->tts_prep_ms, event->tts_ms, t2w_unit_ms, t2w_unit_done);
+         }
+     }
+ }
+@@ -12332,6 +12392,14 @@ static void duplex_encoder_thread_func(omni_context * ctx_omni, common_params *
+             "[prof] encoder index=%d VPM=%.1fms APM=%.1fms wall=%.1fms parallel_savings=%.1fms\n",
+             req->index, vpm_ms, apm_ms, enc_wall_ms,
+             (vpm_ms + apm_ms) - enc_wall_ms);
++        {
++            // M02 metrics v2: the handler reads this with the unit's response.unit.metrics
++            std::lock_guard<std::mutex> lk(ctx_omni->frame_vision_mtx);
++            ctx_omni->frame_enc_timing[req->index] = {vpm_ms, apm_ms, enc_wall_ms};
++            while (ctx_omni->frame_enc_timing.size() > 64) {
++                ctx_omni->frame_enc_timing.erase(ctx_omni->frame_enc_timing.begin());
++            }
++        }
+ 
+         req.reset();
+ 
+@@ -12862,6 +12930,7 @@ static O5FusedPrefill duplex_do_prefill_one_fused(omni_context * ctx_omni, commo
+         // the window is enforced after decode (end of the unit), like Python streaming_generate
+     }
+ 
++    omni_attrib_sync(ctx_omni->ctx_llama);
+     auto t_end = std::chrono::high_resolution_clock::now();
+     double ms = std::chrono::duration<double, std::milli>(t_end - t_begin).count();
+ #if defined(__APPLE__) && defined(__arm64__) && TARGET_OS_IPHONE
+@@ -12879,6 +12948,9 @@ static O5FusedPrefill duplex_do_prefill_one_fused(omni_context * ctx_omni, commo
+         ctx_omni->n_past - n_past_0, g_prefill_prof.n_tokens, ms,
+         g_prefill_prof.decode_ms, g_prefill_prof.slide_ms, g_prefill_prof.n_calls,
+         ms - g_prefill_prof.decode_ms - g_prefill_prof.slide_ms);
++    if (ctx_omni->fc_mode) {
++        ctx_omni->fc_last_prefill_ms.store(ms, std::memory_order_relaxed);  // M02 metrics v2
++    }
+     // Optional logits fingerprint for bitwise A/B checks.
+     if (const char * h = std::getenv("OMNI_LOGIT_FINGERPRINT"); h && *h && *h != '0') {
+         const float * lg = llama_get_logits_ith(ctx_omni->ctx_llama, -1);
+@@ -13752,10 +13824,13 @@ static bool duplex_decode_non_spoken_o5(omni_context * ctx_omni, common_params *
+     fc_emit(ctx_omni, std::move(ev));
+     {
+         const int n_past_after_decode = ctx_omni->n_past;
++        omni_attrib_sync(ctx_omni->ctx_llama);
+         const double ns_ms = std::chrono::duration<double, std::milli>(
+             std::chrono::high_resolution_clock::now() - t_ns0).count();
+         print_with_timestamp("[prof] llm decode (fc non-spoken) n_past=%d->%d tokens=%d ms=%.1f steps=%d\n",
+                              n_past_ns0, n_past_after_decode, n_past_after_decode - n_past_ns0, ns_ms, used);
++        ctx_omni->fc_last_non_spoken_ms.store(ns_ms, std::memory_order_relaxed);  // M02 metrics v2
++        omni_print_graph_counters();
+         fc_finish_unit_kv_window(ctx_omni);
+     }
+     return true;
+@@ -14120,10 +14195,13 @@ static bool duplex_do_decode(omni_context * ctx_omni, common_params * params,
+             return fail_text_stream();
+         }
+         if (ctx_omni->fc_mode) {
++            omni_attrib_sync(ctx_omni->ctx_llama);
+             const double fc_ms = std::chrono::duration<double, std::milli>(
+                 std::chrono::high_resolution_clock::now() - t_fc_dec0).count();
+             print_with_timestamp("[prof] llm decode (fc spoken) n_past=%d->%d tokens=%d ms=%.1f\n",
+                                  n_past_dec_0, ctx_omni->n_past, ctx_omni->n_past - n_past_dec_0, fc_ms);
++            ctx_omni->fc_last_spoken_ms.store(fc_ms, std::memory_order_relaxed);  // M02 metrics v2
++            ctx_omni->fc_last_spoken_tokens.store(ctx_omni->n_past - n_past_dec_0, std::memory_order_relaxed);
+         }
+     }
+ 
+diff --git a/tools/omni/omni.h b/tools/omni/omni.h
+index 0a6eb4c..df16ab7 100644
+--- a/tools/omni/omni.h
++++ b/tools/omni/omni.h
+@@ -360,7 +360,10 @@ struct tts_weights {
+ // ============================================================================
+ using audio_output_cb_t = std::function<void(const float * samples, int n_samples, int sample_rate, bool is_final)>;
+ // FC: called by the T2W thread after each unit (including listen units); -1 = not measured
+-using unit_timing_cb_t = std::function<void(int unit_index, double tts_prep_ms, double tts_ms, double token2wav_ms)>;
++using unit_timing_cb_t = std::function<void(int unit_index, double tts_prep_ms, double tts_ms, double token2wav_ms, bool t2w_unit_done)>;  // M02: token2wav_ms is this event's vocoder time (0 when it produced no audio; -1 = the unit's
++  // queued vocoder work was discarded by an interrupt). t2w_unit_done is true for the event that
++  // closes the unit's T2W stream (the Talker marks exactly one such event per unit: flush or
++  // final), so the owner accumulates the unit's vocoder time and releases its metrics event there.
+ 
+ // Resolve a component GGUF inside `dir` (canonical name first, then any *.gguf).
+ inline std::string omni_resolve_model_file(const std::string & dir, const std::string & canonical_name, bool want_projector) {
+@@ -992,6 +995,15 @@ struct omni_context {
+     bool        fc_protocol_error_is_model = false;
+     // decode steps of the most recent non-spoken slot (< 0 = none yet)
+     std::atomic<int> fc_last_non_spoken_steps{-1};
++    // M02 metrics v2: the most recent unit's stage timings as measured on the thread that ran
++    // them (ms, host clock until the call returned; < 0 = not run). The WS handler reads them
++    // after both decodes of that unit completed, before the next unit is submitted.
++    std::atomic<double> fc_last_prefill_ms{-1.0};      // fused prefill (enqueue time unless synced)
++    std::atomic<double> fc_last_spoken_ms{-1.0};       // FC spoken slot decode
++    std::atomic<double> fc_last_non_spoken_ms{-1.0};   // FC non-spoken slot decode
++    std::atomic<int>    fc_last_spoken_tokens{-1};     // tokens the spoken slot added to the KV
++    struct EncTiming { double vpm = -1.0, apm = -1.0, wall = -1.0; };
++    std::map<int, EncTiming>            frame_enc_timing;   // keyed by prefill index, under frame_vision_mtx
+ 
+     // O5 duplex: what the encoder actually did with each frame's image, keyed by
+     // prefill index: {encoded image chunks, max_slice_nums used}. Only recent frames kept.
+@@ -1073,6 +1085,9 @@ int  omni_live_kv_cells(const struct omni_context * ctx_omni);
+ 
+ void omni_stop_threads(struct omni_context * ctx_omni);
+ 
++// M02: units admitted to the duplex pipeline (encoder + prefill + decode) and not finished yet.
++int omni_duplex_queue_depth(const struct omni_context * ctx_omni);
++
+ bool stream_prefill(struct omni_context * ctx_omni,
+                             std::string aud_fname,
+                             std::string img_fname = "",
+diff --git a/tools/server/protocol.cpp b/tools/server/protocol.cpp
+index 2829e2a..7380771 100644
+--- a/tools/server/protocol.cpp
++++ b/tools/server/protocol.cpp
+@@ -56,6 +56,9 @@ json ProtocolMetrics::to_json() const {
+     if (!ls_decision.empty()) {
+         m["ls_decision"] = ls_decision;
+     }
++    if (queue_depth > 0) {
++        m["queue_depth"] = queue_depth;
++    }
+     return m;
+ }
+ 
+diff --git a/tools/server/protocol.h b/tools/server/protocol.h
+index 9edd977..a7c411a 100644
+--- a/tools/server/protocol.h
++++ b/tools/server/protocol.h
+@@ -35,6 +35,8 @@ struct ProtocolMetrics {
+     // O5 listen/speak decision of the current unit (only when reported)
+     double p_speak = -1.0;
+     std::string ls_decision;
++    // M02: units the engine has admitted and not finished (duplex pipeline backlog)
++    int queue_depth = 0;
+ 
+     json to_json() const;
+ };
+diff --git a/tools/server/ws_handler.cpp b/tools/server/ws_handler.cpp
+index 81f99f6..b4f1974 100644
+--- a/tools/server/ws_handler.cpp
++++ b/tools/server/ws_handler.cpp
+@@ -8,6 +8,7 @@
+ #include <filesystem>
+ #include <fstream>
+ #include <map>
++#include <set>
+ #include <memory>
+ #include <thread>
+ #include <vector>
+@@ -318,6 +319,7 @@ static ProtocolMetrics make_runtime_metrics(omni_context * octx,
+     metrics.generate_ms = generate_ms;
+     metrics.wall_clock_ms = wall_clock_ms;
+     metrics.cost_llm_ms = generate_ms;
++    metrics.queue_depth = omni_duplex_queue_depth(octx);  // M02: the backlog the engine owes
+     metrics.n_tokens = n_tokens;
+     metrics.vision_slices = vision_slices;
+     return metrics;
+@@ -1345,77 +1347,134 @@ struct FcOutboundWriter {
+     }
+ };
+ 
+-// Defer an FC Unit's metrics event until its T2W timing callback arrives so
+-// cost_tts_prep_ms / cost_tts_ms / cost_token2wav_ms can be filled in. Both
+-// the decode thread and the T2W thread write the same table; whichever arrives
+-// first stores its half, the second publishes the event.
++// Defer an FC Unit's metrics event until the T2W thread has closed the unit's stream, so
++// cost_tts_prep_ms / cost_tts_ms / cost_token2wav_ms describe the whole unit. The T2W thread runs
++// several events per unit (most produce no audio) and may lag the decoder by seconds: every
++// event's vocoder time is added to its unit, and the event is published when the closing (flush /
++// final) callback has arrived, or 2 s after its commit when the stream never closes (an interrupt
++// discards the queued vocoder work; a stale generation never pushes). M02 v2: every release path
++// stamps t2w_events, t2w_complete and t2w_release, the timeout scan runs on every publish, every
++// vocoder callback and a 500 ms tick (so the last unit of a session does not wait for a successor
++// that never comes), and a unit with no vocoder event leaves cost_token2wav_ms null instead of
++// reporting a zero. Both threads write the same table under one mutex; nothing here blocks the
++// commit, the tool ACK or the audio (the outbound queue is fed outside the lock).
+ struct FcMetricsState {
+-    explicit FcMetricsState(std::shared_ptr<FcOutboundQueue> out) : out(std::move(out)) {}
++    explicit FcMetricsState(std::shared_ptr<FcOutboundQueue> out) : out(std::move(out)) {
++        watchdog = std::thread([this] { loop(); });
++    }
++    ~FcMetricsState() {
++        {
++            std::lock_guard<std::mutex> lk(mtx);
++            alive = false;
++        }
++        if (watchdog.joinable()) watchdog.join();
++    }
+     std::shared_ptr<FcOutboundQueue> out;
+     std::mutex mtx;
+     struct Entry {
+         bool scheduled = false;
+-        bool timing_ready = false;
++        bool t2w_done = false;
++        bool interrupted = false;
+         json event;
+         double tts_prep_ms = -1.0;
+         double tts_ms = -1.0;
+-        double token2wav_ms = -1.0;
++        double token2wav_ms = 0.0;   // summed over the unit's T2W events
++        int t2w_events = 0;
++        std::chrono::steady_clock::time_point committed_at;
+     };
+     std::map<int, Entry> units;
++    std::set<int> reported;          // units whose metrics event went out
++    static constexpr double fallback_s = 2.0;
++    bool alive = true;
++    int late_callbacks = 0;          // vocoder callbacks for units already reported
++    std::thread watchdog;
++
++    void loop() {
++        while (true) {
++            std::this_thread::sleep_for(std::chrono::milliseconds(500));
++            std::vector<json> flush;
++            {
++                std::lock_guard<std::mutex> lk(mtx);
++                if (!alive) return;
++                scan_timeouts_locked(flush);
++            }
++            for (auto & ev : flush) fc_enqueue(*out, std::move(ev), /*best_effort*/true);
++        }
++    }
++
++    // with mtx held. The one release path: the event always carries the unit's vocoder total and
++    // how it was released, so no consumer reads a partial figure as a whole one.
++    void release_locked(std::map<int, Entry>::iterator it, const char * reason, std::vector<json> & flush) {
++        apply_timing(it->second, reason);
++        flush.push_back(std::move(it->second.event));
++        reported.insert(it->first);
++        while (reported.size() > 512) reported.erase(reported.begin());
++        units.erase(it);
++    }
++
++    void scan_timeouts_locked(std::vector<json> & flush) {
++        const auto now = std::chrono::steady_clock::now();
++        for (auto it = units.begin(); it != units.end();) {
++            auto next = std::next(it);
++            if (it->second.scheduled && !it->second.t2w_done &&
++                std::chrono::duration<double>(now - it->second.committed_at).count() >= fallback_s) {
++                release_locked(it, "timeout", flush);
++            }
++            it = next;
++        }
++    }
+ 
+     void publish(int unit_index, json event) {
+         std::vector<json> flush;
+-        json ready;
+         {
+             std::lock_guard<std::mutex> lk(mtx);
++            scan_timeouts_locked(flush);
+             Entry & e = units[unit_index];
+             e.scheduled = true;
++            e.committed_at = std::chrono::steady_clock::now();
+             e.event = std::move(event);
+-            if (e.timing_ready) {
+-                apply_timing(e);
+-                ready = std::move(e.event);
+-                units.erase(unit_index);
+-            }
++            if (e.t2w_done) release_locked(units.find(unit_index), e.interrupted ? "interrupt" : "close", flush);
+             while (units.size() > 256) {
+                 auto it = units.begin();
+-                if (it->second.scheduled) {
+-                    flush.push_back(std::move(it->second.event));
+-                }
+-                units.erase(it);
++                if (it->second.scheduled) release_locked(it, "overflow", flush);
++                else units.erase(it);
+             }
+         }
+-        for (auto & ev : flush) {
+-            fc_enqueue(*out, std::move(ev), /*best_effort*/true);
+-        }
+-        if (!ready.is_null()) {
+-            fc_enqueue(*out, std::move(ready), /*best_effort*/true);
+-        }
++        for (auto & ev : flush) fc_enqueue(*out, std::move(ev), /*best_effort*/true);
+     }
+ 
+-    void on_timing(int unit_index, double tts_prep_ms, double tts_ms, double token2wav_ms) {
+-        json ready;
++    void on_timing(int unit_index, double tts_prep_ms, double tts_ms, double token2wav_ms, bool t2w_unit_done) {
++        std::vector<json> flush;
+         {
+             std::lock_guard<std::mutex> lk(mtx);
++            if (unit_index < 0) return;
++            if (reported.count(unit_index)) {
++                ++late_callbacks;   // vocoder work of a unit already reported changes nothing
++                return;
++            }
+             Entry & e = units[unit_index];
+-            e.timing_ready = true;
+-            e.tts_prep_ms = tts_prep_ms;
+-            e.tts_ms = tts_ms;
+-            e.token2wav_ms = token2wav_ms;
+-            if (e.scheduled) {
+-                apply_timing(e);
+-                ready = std::move(e.event);
+-                units.erase(unit_index);
++            e.t2w_events++;
++            if (token2wav_ms < 0.0) e.interrupted = true;
++            else e.token2wav_ms += token2wav_ms;
++            if (tts_prep_ms >= 0.0) e.tts_prep_ms = tts_prep_ms;
++            if (tts_ms >= 0.0) e.tts_ms = tts_ms;
++            if (t2w_unit_done) e.t2w_done = true;
++            if (e.scheduled && e.t2w_done) {
++                release_locked(units.find(unit_index), e.interrupted ? "interrupt" : "close", flush);
++            } else {
++                scan_timeouts_locked(flush);   // the T2W thread is alive: units it will never close time out here
+             }
+         }
+-        if (!ready.is_null()) {
+-            fc_enqueue(*out, std::move(ready), /*best_effort*/true);
+-        }
++        for (auto & ev : flush) fc_enqueue(*out, std::move(ev), /*best_effort*/true);
+     }
+ 
+-    static void apply_timing(Entry & e) {
++    static void apply_timing(Entry & e, const char * reason) {
+         if (e.tts_prep_ms >= 0.0) e.event["cost_tts_prep_ms"] = e.tts_prep_ms;
+         if (e.tts_ms >= 0.0) e.event["cost_tts_ms"] = e.tts_ms;
+-        if (e.token2wav_ms >= 0.0) e.event["cost_token2wav_ms"] = e.token2wav_ms;
++        if (e.t2w_events > 0) e.event["cost_token2wav_ms"] = e.token2wav_ms;
++        e.event["t2w_events"] = e.t2w_events;
++        e.event["t2w_complete"] = std::string(reason) == "close";
++        e.event["t2w_release"] = reason;
+         json missing = json::array();
+         for (const auto & item : e.event.items()) {
+             if (item.key() != "missing" && item.value().is_null()) {
+@@ -2194,8 +2253,8 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+         if (parsed_init.use_tts && parsed_init.generate_audio && octx->token2wav_initialized) {
+             fc_metrics = std::make_shared<FcMetricsState>(fc_out);
+             octx->unit_timing_cb = [fc_metrics](int unit_index, double tts_prep_ms,
+-                                                double tts_ms, double token2wav_ms) {
+-                fc_metrics->on_timing(unit_index, tts_prep_ms, tts_ms, token2wav_ms);
++                                                double tts_ms, double token2wav_ms, bool t2w_unit_done) {
++                fc_metrics->on_timing(unit_index, tts_prep_ms, tts_ms, token2wav_ms, t2w_unit_done);
+             };
+         }
+         // Continuous writer: sends late T2W audio immediately instead of
+@@ -2402,7 +2461,6 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             const auto t_prefill_end = std::chrono::steady_clock::now();
+             const double prefill_ms = elapsed_ms(t_prefill_start, t_prefill_end);
+             stamp_progress(); // prefill finished
+-            const int fc_unit_index = octx->fc_unit_index;
+ 
+             // The dedicated FC writer streams events while this handler waits for
+             // both segments. Only a successful non-spoken decode commits the unit.
+@@ -2447,6 +2505,9 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+             }
+             {
+                 // Per-Unit metrics event on the FC realtime stream.
++                // Prefill only queued work. Read the index after both decodes
++                // completed, before this WS handler can submit the next unit.
++                const int fc_unit_index = octx->fc_unit_index;
+                 const int steps = octx->fc_last_non_spoken_steps.load(std::memory_order_relaxed);
+                 json m;
+                 m["type"] = "response.unit.metrics";
+@@ -2459,17 +2520,26 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+                 m["status"] = "ok";
+                 m["wall_clock_ms"] = elapsed_ms(t_request_start);
+                 m["queue_wait_ms"] = queue_wait_ms;
+-                m["prefill_ms"] = nullptr;
++                // M02 metrics v2: the stage timings the LLM / encoder threads stored for this unit
++                // (host clock until the call returned; null = the stage did not run or this engine
++                // predates the field). prefill_ms is enqueue time unless the attribution build
++                // synchronises; the spoken figure then carries the prefill drain.
++                const auto stage = [](double v) { return v >= 0.0 ? json(v) : json(); };
++                const int spoken_tokens = octx->fc_last_spoken_tokens.load(std::memory_order_relaxed);
++                m["prefill_ms"] = stage(octx->fc_last_prefill_ms.load(std::memory_order_relaxed));
+                 m["prefill_submit_ms"] = prefill_ms;
+                 m["generate_ms"] = generate_ms;
++                m["spoken_ms"] = stage(octx->fc_last_spoken_ms.load(std::memory_order_relaxed));
++                m["non_spoken_ms"] = stage(octx->fc_last_non_spoken_ms.load(std::memory_order_relaxed));
+                 m["kv_cache_length"] = octx->n_past;
+                 m["non_spoken_steps"] = steps >= 0 ? json(steps) : json();
+                 m["cost_llm_ms"] = nullptr;
+                 m["cost_tts_prep_ms"] = nullptr;
+                 m["cost_tts_ms"] = nullptr;
+                 m["cost_token2wav_ms"] = nullptr;
+-                m["n_tokens"] = nullptr;
++                m["n_tokens"] = spoken_tokens >= 0 ? json(spoken_tokens) : json();
+                 m["n_tts_tokens"] = (int) octx->tts_all_generated_tokens.size();
++                m["queue_depth"] = omni_duplex_queue_depth(octx);
+                 int slices = 0;
+                 int effective = 0;
+                 {
+@@ -2479,6 +2549,12 @@ void handle_ws_backend(httplib::ws::WebSocket & ws,
+                         slices = it->second.first;
+                         effective = it->second.second;
+                     }
++                    auto et = octx->frame_enc_timing.find(input_index);
++                    if (et != octx->frame_enc_timing.end()) {
++                        m["vpm_ms"] = stage(et->second.vpm);
++                        m["apm_ms"] = stage(et->second.apm);
++                        m["enc_wall_ms"] = stage(et->second.wall);
++                    }
+                 }
+                 if (slices > 0) {
+                     m["vision_slices"] = slices;

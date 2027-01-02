@@ -3,6 +3,7 @@ refuse a broken contract, locks are exclusive, and the environment audit never p
 path. No engine, model or device is touched."""
 import importlib.util
 import json
+import sys
 import tempfile
 import unittest
 import unittest.mock
@@ -158,13 +159,13 @@ class Metrics(unittest.TestCase):
 
 
 class Pairing(unittest.TestCase):
-    def run_folder(self, root, name, inputs, bench, completed=True, session_config=None):
+    def run_folder(self, root, name, inputs, bench, completed=True, session_config=None, exe=None):
         folder = root / name
         folder.mkdir()
         (folder / "inputs.json").write_text(json.dumps([{"input_id": i} for i in inputs]), encoding="utf-8")
         (folder / "identity.json").write_text(json.dumps({"input_sha256": "packet", "work": "002-speed", "reference_sha256": "ref", "bench_sha256": bench,
-            "fc_bench_sha256": "fc", "command": ["llama-omni-server"], "toggles": {}, "model_sha256": "model", "exe_sha256": name,
-            "src": {"head": "de250a94", "numstat_sha256": name}}), encoding="utf-8")
+            "fc_bench_sha256": "fc", "command": ["llama-omni-server"], "toggles": {}, "model_sha256": "model", "exe_sha256": exe or name,
+            "src": {"head": "de250a94", "numstat_sha256": exe or name}}), encoding="utf-8")
         (folder / "result.json").write_text(json.dumps({"sessions": [{"n": 0, "mode": "agent", "warm": True, "completed": True, "session_config": {}},
                                                                   {"n": 1, "mode": "agent", "warm": False, "completed": completed, "failure": None if completed else "boom",
                                                                    "session_config": session_config or {}}]}), encoding="utf-8")
@@ -172,28 +173,87 @@ class Pairing(unittest.TestCase):
             (folder / "session-01-agent.json").write_text(json.dumps({"completed": True, "warm": False, "units": []}), encoding="utf-8")
         return folder
 
+    def edit_identity(self, folder, **changes):
+        path = folder / "identity.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data.update(changes)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
     def test_one_binary_env_ab_allows_exactly_the_variable_toggle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = self.run_folder(root, "1000-A", ["u0", "u1"], "bench1", exe="same")
+            b = self.run_folder(root, "2000-B", ["u0", "u1"], "bench1", exe="same")
+            self.edit_identity(b, toggles={"GGML_M02_MMVQ_OFF": "1", "OTHER": "x"})
+            self.edit_identity(a, toggles={"GGML_M02_MMVQ_OFF": "0", "OTHER": "x"})
+            strict = pairing.pair_runs([a], [b], "agent")
+            self.assertFalse(strict["ok"])                                    # toggles differ -> not a pair by default
+            ab = pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")
+            self.assertTrue(ab["ok"], ab["mismatches"])
+            self.assertEqual(ab["variable_toggle"]["values"], {"baseline": ["0"], "candidate": ["1"]})
+            self.edit_identity(b, toggles={"GGML_M02_MMVQ_OFF": "1", "OTHER": "y"})
+            self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")["ok"])   # another toggle differs -> refused
+            self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGGL_M02_MMVQ_OFF")["ok"])   # a key nobody set differs nowhere
+            self.edit_identity(a, toggles={"GGML_M02_MMVQ_OFF": "1", "OTHER": "x"})
+            self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")["ok"])   # declared variable does not differ
+            self.edit_identity(b, toggles={"GGML_M02_MMVQ_OFF": "1", "OTHER": "x"}, exe_sha256="other", src={"head": "de250a94", "numstat_sha256": "other"})
+            r = pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")
+            self.assertFalse(r["ok"])                                          # a one-binary experiment with two binaries
+            self.assertTrue(any(m.startswith("variable_toggle: a one-binary") for m in r["mismatches"]))
+
+    def test_three_counterexamples_that_used_to_pass(self):
+        """Each of these changed exactly one field and pair_runs still returned ok (0300721)."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             a = self.run_folder(root, "1000-A", ["u0", "u1"], "bench1")
             b = self.run_folder(root, "2000-B", ["u0", "u1"], "bench1")
-            b_id = json.loads((b / "identity.json").read_text(encoding="utf-8"))
-            b_id["toggles"] = {"GGML_M02_MMVQ_OFF": "1", "OTHER": "x"}
-            (b / "identity.json").write_text(json.dumps(b_id), encoding="utf-8")
-            a_id = json.loads((a / "identity.json").read_text(encoding="utf-8"))
-            a_id["toggles"] = {"GGML_M02_MMVQ_OFF": "0", "OTHER": "x"}
-            (a / "identity.json").write_text(json.dumps(a_id), encoding="utf-8")
-            strict = pairing.pair_runs([a], [b], "agent")
-            self.assertFalse(strict["ok"])                                    # toggles differ -> not a pair by default
-            ab = pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")
-            self.assertTrue(ab["ok"])
-            self.assertEqual(ab["variable_toggle"]["values"], {"baseline": ["0"], "candidate": ["1"]})
-            b_id["toggles"] = {"GGML_M02_MMVQ_OFF": "1", "OTHER": "y"}
-            (b / "identity.json").write_text(json.dumps(b_id), encoding="utf-8")
-            self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")["ok"])   # another toggle differs -> refused
-            a_id["toggles"] = {"GGML_M02_MMVQ_OFF": "1", "OTHER": "x"}
-            (a / "identity.json").write_text(json.dumps(a_id), encoding="utf-8")
-            self.assertFalse(pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")["ok"])   # declared variable does not differ
+            self.assertTrue(pairing.pair_runs([a], [b], "agent")["ok"])
+            self.edit_identity(b, model_sha256="another-model")                # only the model hash
+            r = pairing.pair_runs([a], [b], "agent")
+            self.assertFalse(r["ok"]); self.assertTrue(any(m.startswith("model_sha256") for m in r["mismatches"]))
+            self.edit_identity(b, model_sha256="model", interval_ms=500)       # only the cadence
+            r = pairing.pair_runs([a], [b], "agent")
+            self.assertFalse(r["ok"]); self.assertTrue(any(m.startswith("interval_ms") for m in r["mismatches"]))
+            self.edit_identity(b, interval_ms=None, slices=2)                  # only the visual configuration
+            r = pairing.pair_runs([a], [b], "agent")
+            self.assertFalse(r["ok"]); self.assertTrue(any(m.startswith("slices") for m in r["mismatches"]))
+            # and the model hash is checked with no variable toggle and with one that does differ
+            self.edit_identity(b, slices=None, model_sha256="another-model", toggles={"GGML_M02_MMVQ_OFF": "1"})
+            self.edit_identity(a, toggles={"GGML_M02_MMVQ_OFF": "0"}, exe="same")
+            self.edit_identity(b, exe="same")
+            r = pairing.pair_runs([a], [b], "agent", "GGML_M02_MMVQ_OFF")
+            self.assertFalse(r["ok"]); self.assertTrue(any(m.startswith("model_sha256") for m in r["mismatches"]))
+
+    def test_missing_fingerprint_downgrades_and_runtime_mismatch_refuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = self.run_folder(root, "1000-A", ["u0", "u1"], "bench1")
+            b = self.run_folder(root, "2000-B", ["u0", "u1"], "bench1")
+            self.edit_identity(b, model_sha256=None)                            # older runner: kept, never promoted
+            r = pairing.pair_runs([a], [b], "agent")
+            self.assertTrue(r["ok"]); self.assertEqual(r["downgraded"], [b.name]); self.assertTrue(r["warnings"])
+            health = lambda hip: {"phases": {"health": {"modules": [{"name": "amdhip64_7.dll", "category": "appdir", "sha256": hip},
+                                                                     {"name": "llama-omni-server.exe", "category": "appdir", "sha256": "x"}]}}}
+            (a / "result.json").write_text(json.dumps({**health("sdk"), "sessions": json.loads((a / "result.json").read_text(encoding="utf-8"))["sessions"]}), encoding="utf-8")
+            (b / "result.json").write_text(json.dumps({**health("system32"), "sessions": json.loads((b / "result.json").read_text(encoding="utf-8"))["sessions"]}), encoding="utf-8")
+            r = pairing.pair_runs([a], [b], "agent")                            # System32 amdhip64_7 slipped in on one side
+            self.assertFalse(r["ok"]); self.assertTrue(any(m.startswith("runtime_digest") for m in r["mismatches"]))
+
+    def test_short_run_and_blocked_schedule_are_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = [{"mode": "agent", "warm": True}, {"mode": "agent", "warm": False}, {"mode": "agent", "warm": False}]
+            a = self.run_folder(root, "1000-A", ["u0", "u1"], "bench1")
+            b = self.run_folder(root, "2000-B", ["u0", "u1"], "bench1")
+            self.edit_identity(a, sessions=plan); self.edit_identity(b, sessions=plan)
+            r = pairing.pair_runs([a], [b], "agent")                            # two planned, one delivered
+            self.assertFalse(r["ok"]); self.assertTrue(any(m.startswith("planned measured sessions") for m in r["mismatches"]))
+            self.assertEqual(r["schedule"], "blocked")                         # one process of three sessions, then the other
+            c = self.run_folder(root, "3000-C", ["u0", "u1"], "bench1")
+            d = self.run_folder(root, "4000-D", ["u0", "u1"], "bench1")
+            r = pairing.pair_runs([a, c], [b, d], "agent")
+            self.assertEqual(r["schedule"], "alternating")                     # A B A B by process start time
+            self.assertEqual(r["processes"], {"baseline": 2, "candidate": 2, "sessions_per_process": {"baseline": [1, 1], "candidate": [1, 1]}})
 
     def test_contract_must_hold_and_nothing_is_truncated_or_dropped(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -203,7 +263,7 @@ class Pairing(unittest.TestCase):
             ok = pairing.pair_runs([a], [b], "agent")
             self.assertTrue(ok["ok"])
             self.assertEqual(len(ok["pairs"]), 1)
-            self.assertEqual(ok["schedule"], "alternating")
+            self.assertEqual(ok["schedule"], "blocked")
             self.assertTrue(ok["pairs"][0]["id"])
             self.assertEqual(ok["variable"]["baseline"]["exe_sha256"], "1000-A")
             c = self.run_folder(root, "3000-C", ["u0", "u1"], "bench2")                      # client changed mid-comparison
@@ -262,21 +322,95 @@ class Locks(unittest.TestCase):
                 locks.DIR = saved
 
 
-class FunctionalOnly(unittest.TestCase):
-    """A run made during a running screensaver (--functional) answers correctness questions only."""
+class UnifiedVerdict(unittest.TestCase):
+    """One verdict per run from everything the runner recorded; a run that fails any check is never
+    a timing result, and compare_results exits non-zero on INVALID (it used to return 0)."""
 
-    def test_functional_only_run_is_never_a_timing_result(self):
+    def valid_run(self, root, name="7-T02-002-agent"):
+        folder = root / name
+        folder.mkdir()
+        plan = [{"mode": "agent", "warm": True}, {"mode": "agent", "warm": False}]
+        (folder / "identity.json").write_text(json.dumps({"sessions": plan, "gpu_busy_before": [], "exe_sha256": "x"}), encoding="utf-8")
+        (folder / "result.json").write_text(json.dumps({"functional_only": False, "load_during_build": False, "stage_completed": True, "gpu_busy_after": [],
+            "sessions": [{"n": 0, "mode": "agent", "warm": True, "completed": True}, {"n": 1, "mode": "agent", "warm": False, "completed": True}]}), encoding="utf-8")
+        (folder / "load.json").write_text(json.dumps({"contaminated": False, "hot_snapshots": [], "monitoring_complete": True,
+            "phases": {"before": True, "during": True, "after": True}}), encoding="utf-8")
+        # one input, one unit, every event present, the unit's own index, no speech (so no T2W needed)
+        (folder / "session-01-agent.json").write_text(json.dumps({"completed": True, "warm": False,
+            "units": [{"input": "u0", "unit": 0}], "audio": [], "tools": [], "issues": [],
+            "events": [[1, "response.unit.started", 0, "u0"], [2, "response.unit.committed", 0, None], [3, "response.unit.metrics", 0, "u0"]]}), encoding="utf-8")
+        return folder
+
+    def rewrite(self, path, **changes):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data.update(changes)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_clean_run_is_valid_and_each_defect_invalidates(self):
         compare = load("m02_compare", "perf/m02/compare_results.py")
         with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp) / "7-F-T02-002-agent"
-            folder.mkdir()
-            (folder / "load.json").write_text(json.dumps({"contaminated": False, "hot_snapshots": []}), encoding="utf-8")
-            (folder / "result.json").write_text(json.dumps({"functional_only": False}), encoding="utf-8")
-            self.assertFalse(compare.contaminated(folder)["any"])
-            (folder / "result.json").write_text(json.dumps({"functional_only": True}), encoding="utf-8")
-            verdict = compare.contaminated(folder)
-            self.assertTrue(verdict["any"])
-            self.assertTrue(verdict["functional_only"])
+            root = Path(tmp)
+            folder = self.valid_run(root)
+            self.assertFalse(compare.run_verdict(folder)["any"])
+            self.assertTrue(compare.contaminated(folder)["any"] is False)
+            self.edit = lambda p, **c: self.rewrite(folder / p, **c)
+            self.edit("result.json", functional_only=True)                       # --functional: correctness only
+            self.assertTrue(compare.run_verdict(folder)["any"])
+            self.assertTrue(compare.run_verdict(folder)["functional_only"])
+            self.edit("result.json", functional_only=False, load_during_build=True)  # a compile overlapped
+            self.assertFalse(compare.run_verdict(folder)["checks"]["no_build_overlap"])
+            self.edit("result.json", load_during_build=False, stage_completed=False)  # cut short
+            self.assertTrue(compare.run_verdict(folder)["any"])
+            self.edit("result.json", stage_completed=True)
+            self.edit("load.json", monitoring_complete=False, phases={"before": True, "during": True, "after": False})
+            v = compare.run_verdict(folder)                                      # the after snapshot never existed
+            self.assertTrue(v["any"]); self.assertFalse(v["checks"]["monitoring_complete"]); self.assertTrue(v["checks"]["load_clean"])
+            self.edit("load.json", monitoring_complete=True, phases={"before": True, "during": True, "after": True},
+                      contaminated=True, hot_snapshots=[{"pid": "51804", "pct": 9.0}])
+            self.assertFalse(compare.run_verdict(folder)["checks"]["load_clean"])  # foreign load on the adapter
+            self.edit("load.json", contaminated=False, hot_snapshots=[])
+            data = json.loads((folder / "session-01-agent.json").read_text(encoding="utf-8"))
+            data["events"] = data["events"][:2]                                  # a unit without its metrics event
+            (folder / "session-01-agent.json").write_text(json.dumps(data), encoding="utf-8")
+            v = compare.run_verdict(folder)
+            self.assertTrue(v["any"]); self.assertFalse(v["checks"]["validate_metrics"])
+            self.assertTrue(v["validate"]["sessions"][0]["errors"])              # count mismatch and a missing metrics id
+
+    def test_invalid_exits_non_zero_even_with_force(self):
+        compare = load("m02_compare", "perf/m02/compare_results.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            a = self.valid_run(root, "1000-A"); b = self.valid_run(root, "2000-B")
+            for f in (a, b):
+                self.rewrite(f / "identity.json", sessions=[{"mode": "agent", "warm": False}], input_sha256="p", input_ids=None, work="w",
+                             reference_sha256="r", bench_sha256="c", fc_bench_sha256="f", command=["e"], toggles={}, model_sha256="m",
+                             interval_ms=1000, slices=0, vendor_env={}, runtime_digest="rt", planned_measured=1)
+            self.rewrite(a / "result.json", sessions=[{"n": 1, "mode": "agent", "warm": False, "completed": True}])
+            self.rewrite(b / "result.json", sessions=[{"n": 1, "mode": "agent", "warm": False, "completed": True}])
+            self.rewrite(b / "result.json", **{"functional_only": True})       # the candidate is a --functional run
+            out = root / "r.json"
+            code = self.run_compare(compare, [str(a), str(b), "--json", str(out)])
+            self.assertEqual(code, 3)                                           # used to be 0 with the report saying INVALID
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["evidence"], "INVALID")
+            self.rewrite(b / "result.json", functional_only=False)
+            code = self.run_compare(compare, [str(a), str(b), "--json", str(out)])
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["evidence"], "PRELIMINARY")
+            self.assertTrue(json.loads(out.read_text(encoding="utf-8"))["caps"])  # one process per side is not alternating
+
+    @staticmethod
+    def run_compare(compare, argv):
+        import contextlib, io
+        saved = sys.argv
+        sys.argv = ["compare_results.py", *argv]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                compare.main()
+            return 0
+        except SystemExit as e:
+            return e.code
+        finally:
+            sys.argv = saved
 
 
 if __name__ == "__main__":

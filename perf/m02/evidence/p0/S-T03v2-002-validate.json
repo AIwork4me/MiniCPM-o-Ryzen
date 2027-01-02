@@ -1,0 +1,46 @@
+[
+ {
+  "run": "1798868050854221300-S-T03v2-002",
+  "ok": true,
+  "sessions": [
+   {
+    "session": "00-agent",
+    "warm": true,
+    "inputs": 19,
+    "started": 19,
+    "committed": 19,
+    "metrics": 19,
+    "first_unit_index": 0,
+    "first_metrics_index": 0,
+    "speech_units": 11,
+    "tools": 3,
+    "valid_acked": 3,
+    "t2w_release": {},
+    "t2w_partial": {},
+    "staged_units": 0,
+    "init_sha256": "2a8856068a43a345f369021f870d8c932ea58e1831a1fe227d9cdace5e372338",
+    "errors": [],
+    "ok": true
+   },
+   {
+    "session": "01-agent",
+    "warm": false,
+    "inputs": 19,
+    "started": 19,
+    "committed": 19,
+    "metrics": 19,
+    "first_unit_index": 0,
+    "first_metrics_index": 0,
+    "speech_units": 11,
+    "tools": 3,
+    "valid_acked": 3,
+    "t2w_release": {},
+    "t2w_partial": {},
+    "staged_units": 0,
+    "init_sha256": "2a8856068a43a345f369021f870d8c932ea58e1831a1fe227d9cdace5e372338",
+    "errors": [],
+    "ok": true
+   }
+  ]
+ }
+]

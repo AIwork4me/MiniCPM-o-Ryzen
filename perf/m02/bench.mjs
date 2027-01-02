@@ -4,6 +4,7 @@
 // ends each turn with response.done; there are no commit events, so the session drains on quiet.
 // Open loop: inputs leave on a fixed real-time cadence whatever the engine is doing.
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -76,26 +77,54 @@ const rms=b64=>{
   return pcm.length%4?NaN:Math.sqrt(e/(pcm.length/4));
 };
 
+// Digest of what goes on the wire in session.init: every long base64 blob is replaced by its own
+// sha256 so two runs are comparable without carrying the voice bytes (pairing contract).
+export function initDigest(payload){
+  const swap=v=>typeof v==='string'&&v.length>1000?'sha256:'+createHash('sha256').update(v).digest('hex'):Array.isArray(v)?v.map(swap):(v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,swap(x)])):v);
+  return createHash('sha256').update(JSON.stringify(swap(payload))).digest('hex');
+}
+
+// Backlog curve from the client's own bookkeeping: at every second of the replay, how many inputs
+// had been sent and not yet answered (echoed by the engine in any form). A queue that only grows
+// shows as a rising line; its slope is the per-minute growth.
+export function backlogCurve(rows,spanMs,stepMs=1000){
+  const pts=[];
+  for(let t=stepMs;t<=spanMs;t+=stepMs){
+    let n=0;
+    for(const r of rows)if(r.send_ms!=null&&r.send_ms<=t&&(r.echo_ms==null||r.echo_ms>t))n++;
+    pts.push([t,n]);
+  }
+  return pts;
+}
+
 export async function replaySession({work,manifest,inputs,reference,fc,Socket=WebSocket,interval=1000,drain=5000,
-  quiet=10000,port=Number(process.env.M02_BENCH_PORT)||19295,maxEvents=20000,slices=0,parity=null}){
+  quiet=10000,port=Number(process.env.M02_BENCH_PORT)||19295,maxEvents=Number(process.env.M02_BENCH_MAX_EVENTS)||20000,slices=0,parity=null}){
   const origin=performance.now(),clock=()=>performance.now()-origin;
   const socket=new Socket('ws://127.0.0.1:'+port+'/backend');
   const trace=startTrace(work,manifest);
   const events=[],done=[],byId=new Map(inputs.map(u=>[u.input_id,{input:u.input_id,pcm_ms:null,signal_ms:null,audio_chunks:0,audio_ms:0}]));
   const counts={};
-  let bytes=0;
+  let bytes=0,droppedRows=0;
   const mark=(now,e,extra)=>{counts[e.type]=(counts[e.type]??0)+1;bytes+=JSON.stringify(e).length;
-    if(events.length<maxEvents)events.push([Math.round(now),e.type,e.unit_index??null,e.input_id??null,...(extra?[extra]:[])]);};
+    // the row cap is explicit: a truncated event log is reported, never mistaken for a complete one
+    if(events.length<maxEvents)events.push([Math.round(now),e.type,e.unit_index??null,e.input_id??null,...(extra?[extra]:[])]);else droppedRows++;};
   return new Promise((ok,fail)=>{
-    let created=false,ended=false,closing=false,timer,tick,tail,initMs,lastEvent=0,sent=0,sessionConfig=null;
+    let created=false,ended=false,closing=false,timer,tick,tail,initMs=0,lastEvent=0,sent=0,sessionConfig=null,initSha=null;
     const finish=err=>{
       if(ended)return;
       ended=true;
       for(const t of [timer,tick,tail])clearTimeout(t);
       socket.close();
       if(err){fail(err);return;}
-      const plain=[...byId.values()].filter(x=>x.audio_chunks);
-      ok({init_ms:Math.round(initMs),session_config:sessionConfig,events,counts,bytes,done_events:done,plain_units:[...byId.values()],
+      const rows=[...byId.values()],plain=rows.filter(x=>x.audio_chunks);
+      const answered=rows.filter(x=>x.echo_ms!=null),span=clock();
+      ok({init_ms:Math.round(initMs),session_config:sessionConfig,init_sha256:initSha,events,counts,bytes,done_events:done,plain_units:rows,
+        event_rows:events.length,events_truncated:droppedRows>0,dropped_rows:droppedRows,max_events:maxEvents,
+        // per input in plain duplex: the engine echoed every unit, silent or not (listen deltas), so
+        // "answered" means at least one event came back for that input_id
+        plain_receipt:{sent:rows.length,answered:answered.length,listen:rows.filter(x=>x.kind==='listen').length,
+          with_audio:plain.length,with_text:rows.filter(x=>x.text_chars>0).length,
+          echo_ms:dist(answered.map(x=>x.echo_ms)),backlog:backlogCurve(rows,span)},
         plain_audio:{units_with_audio:plain.length,first_pcm_ms:dist(plain.map(x=>x.pcm_ms)),first_signal_ms:dist(plain.map(x=>x.signal_ms)),
           audio_ms:plain.reduce((a,x)=>a+x.audio_ms,0)},
         ...trace.report(inputs.length)});
@@ -112,7 +141,9 @@ export async function replaySession({work,manifest,inputs,reference,fc,Socket=We
     };
     timer=setTimeout(()=>finish(Error('init timeout')),300000);
     const frames=inputs.map(u=>JSON.stringify({type:'input.append',input:u}));
-    socket.onopen=()=>{try{socket.send(JSON.stringify(desktopInit(fc,{work,manifest,wav:reference,slices,parity})));}catch(e){finish(e);}};
+    const init=desktopInit(fc,{work,manifest,wav:reference,slices,parity});
+    initSha=initDigest(init);
+    socket.onopen=()=>{try{socket.send(JSON.stringify(init));}catch(e){finish(e);}};
     socket.onerror=()=>finish(Error('bench socket error'));
     socket.onclose=()=>finish(Error('connection closed without session.closed'));
     socket.onmessage=({data})=>{
@@ -147,11 +178,23 @@ export async function replaySession({work,manifest,inputs,reference,fc,Socket=We
         }
         mark(now,e,typeof e.audio==='string'?Buffer.from(e.audio,'base64').length:undefined);
         if(e.type==='error')throw Error('engine error event');
+        // Plain duplex echoes input_id on every unit event; silent units come back as
+        // kind=listen deltas carrying the engine's own metrics for that unit (prefill_ms,
+        // generate_ms, wall_clock_ms, queue_depth). Record the first echo of each input.
+        const row=!fc&&e.input_id?byId.get(e.input_id):null;
+        if(row){
+          if(!row)throw Error('plain event without a known input_id');
+          const rel=Math.round(now-row.send_ms);
+          row.echo_ms??=rel;
+          row.kind??=e.kind??(typeof e.audio==='string'?'audio':'text');
+          if(e.metrics&&!row.metrics)row.metrics={...e.metrics};
+        }
         if(e.type==='response.done'){
           done.push({t:Math.round(now),unit:e.unit_index??null,input:e.input_id??null,text_chars:(e.full_text??e.text??'').length,
-            audio_bytes:e.audio?Buffer.from(e.audio,'base64').length:0,reason:e.reason??null});
+            audio_bytes:e.audio?Buffer.from(e.audio,'base64').length:0,reason:e.reason??null,
+            ...(e.metrics?{wall_clock_ms:e.metrics.wall_clock_ms??null,generate_ms:e.metrics.generate_ms??null,prefill_ms:e.metrics.prefill_ms??null,queue_depth:e.metrics.queue_depth??null}:{})});
+          if(row){row.done_ms??=Math.round(now-row.send_ms);row.text_chars=(e.full_text??e.text??'').length;}
         }else if(!fc&&typeof e.audio==='string'){
-          const row=byId.get(e.input_id);
           if(!row)throw Error('plain audio without echoed input_id');
           // Plain deltas carry float32 PCM without sample_rate; O5 Token2Wav emits 24 kHz.
           const rate=Number.isFinite(e.sample_rate)&&e.sample_rate>0?e.sample_rate:24000;
@@ -201,7 +244,9 @@ async function main(){
         commit_p50:result.summary?.commit_ms?.p50,commit_p95:result.summary?.commit_ms?.p95,start_p50:result.summary?.start_ms?.p50,
         generate_p50:result.summary?.generate_ms?.p50,signal_p50:result.summary?.signal_ms?.p50,tts_p50:result.summary?.cost_tts_ms?.p50,
         tools:result.summary?.tool_calls,valid:result.summary?.valid_acked,plain:result.plain_audio?.first_signal_ms,done:result.done_events?.length,
-        counts:result.counts}));
+        receipt:result.plain_receipt&&{answered:result.plain_receipt.answered,sent:result.plain_receipt.sent,listen:result.plain_receipt.listen,
+          echo_p50:result.plain_receipt.echo_ms?.p50,echo_p95:result.plain_receipt.echo_ms?.p95,max_backlog:Math.max(0,...result.plain_receipt.backlog.map(p=>p[1]))},
+        rows:result.event_rows,truncated:result.events_truncated,counts:result.counts}));
     if(!result.completed)break;
     await delay(1000);
   }
